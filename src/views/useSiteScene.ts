@@ -1,0 +1,73 @@
+import { nextTick, ref, shallowRef, watch } from 'vue'
+import type { Site } from '../content/devices/site'
+import type { PrologueFrame } from '../content/dialogues/prologue'
+import type { LevelConfig } from '../content/levels/schema'
+import { createSiteScene } from '../engine3d/scene/createSiteScene'
+import type { GameSnapshot } from '../game/controller/gameController'
+
+interface SiteSceneOptions {
+  selectDevice(id: string | null): void
+  selectedId(): string | null
+  reducedMotion(): boolean
+  snapshot(): GameSnapshot
+  prologueFrame(): PrologueFrame | null
+  onPrologueReady(): void
+  onContextLost(): void
+}
+
+export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneOptions) {
+  const canvas = ref<HTMLCanvasElement | null>(null)
+  const canvasKey = ref(0)
+  const sceneError = ref(false)
+  const engine = shallowRef<ReturnType<typeof createSiteScene>>()
+  const markers = new Map<string, HTMLElement>()
+
+  function bindMarker(id: string, element: unknown) {
+    if (element instanceof HTMLElement) markers.set(id, element)
+    else markers.delete(id)
+  }
+
+  function mountScene() {
+    if (!canvas.value) return
+    try {
+      const scene = createSiteScene(canvas.value, level, site, {
+        select: options.selectDevice,
+        project(id, x, y, visible) {
+          const marker = markers.get(id)
+          if (!marker) return
+          marker.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
+          marker.style.visibility = visible ? 'visible' : 'hidden'
+        },
+        contextLost() {
+          sceneError.value = true
+          options.onContextLost()
+        },
+      })
+      engine.value = scene
+      scene.select(options.selectedId())
+      scene.setReducedMotion(options.reducedMotion())
+      scene.setReadings(options.snapshot())
+      const frame = options.prologueFrame()
+      if (frame) scene.present(frame, options.onPrologueReady, true)
+      sceneError.value = false
+    } catch (error) {
+      console.error('Could not initialize the 3D site', error)
+      sceneError.value = true
+    }
+  }
+
+  function disposeScene() {
+    engine.value?.dispose()
+    engine.value = undefined
+  }
+
+  async function retryScene() {
+    disposeScene()
+    canvasKey.value++
+    await nextTick()
+    mountScene()
+  }
+
+  watch(options.selectedId, (id) => engine.value?.select(id))
+  return { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene }
+}

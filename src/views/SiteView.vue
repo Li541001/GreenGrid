@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import textCatalog from '../content/text/zh-TW/level-01.json'
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
 import OperationsChart from '../components/charts/OperationsChart.vue'
 import OperationsGuide from '../components/dialogue/OperationsGuide.vue'
@@ -14,8 +14,8 @@ import LevelHeader from '../components/hud/LevelHeader.vue'
 import { createSite } from '../content/devices/site'
 import { createPrologue } from '../content/dialogues/prologue'
 import type { LevelConfig } from '../content/levels/schema'
-import { createSiteScene } from '../engine3d/scene/createSiteScene'
 import { createGameController } from '../game/controller/gameController'
+import type { GameSnapshot } from '../game/controller/gameController'
 import { buildBaselineForecast } from '../game/missions/forecast'
 import { reviewDispatch } from '../game/missions/dispatchReview'
 import type { DispatchReview } from '../game/missions/dispatchReview'
@@ -25,6 +25,8 @@ import type { Progress } from '../game/save/progress'
 import { createSiteAudio } from '../game/audio/siteAudio'
 import { createTariff } from '../simulation/economics'
 import { useInspectionStore } from '../stores/inspection'
+import { useOperationsGuide } from './useOperationsGuide'
+import { useSiteScene } from './useSiteScene'
 
 const copy = textCatalog.scene
 
@@ -46,9 +48,6 @@ const forecast = computed(() => buildBaselineForecast(level))
 const compactLayout = window.matchMedia('(max-width: 720px), (max-width: 1024px) and (orientation: portrait)')
 const chartCollapsed = ref(false)
 const interlude = ref<'entry' | 'results' | null>(null)
-const guide = ref<'tasks' | 'select' | 'adjust' | 'demand' | 'tariff' | 'start' | null>(null)
-const practiceAdjusted = ref(false)
-let practiceRatio: number | undefined
 const shiftNotice = shallowRef<{ id: 'opening' | 'closing'; minute: number } | null>(null)
 const dispatchReview = shallowRef<DispatchReview | null>(null)
 const missionsCollapsed = ref(false)
@@ -71,11 +70,25 @@ const demandHistory = shallowRef(controller.getDemandHistory())
 const testClock = import.meta.env.DEV && import.meta.env.MODE === 'test'
 const inspection = useInspectionStore()
 const active = computed(() => inspection.selectedId ? site.devices[inspection.selectedId] : null)
-const canvas = ref<HTMLCanvasElement | null>(null)
-const canvasKey = ref(0)
-const sceneError = ref(false)
-const markers = new Map<string, HTMLElement>()
-let engine: ReturnType<typeof createSiteScene> | undefined
+const { guide, practiceAdjusted, showGuide, acceptDevice, recordAdjustment,
+  leavePractice, advanceGuide, finishGuide, skipGuide } = useOperationsGuide({
+  currentRatio: () => snapshot.value.devices.C.commandRatio,
+  restoreRatio: (ratio) => { controller.dispatch({ type: 'SET_LINE_RATIO', id: 'C', ratio }) },
+  clearSelection: () => inspection.select(null),
+  expandMissions: () => { missionsCollapsed.value = false },
+})
+const { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene } = useSiteScene(level, site, {
+  selectDevice: chooseDevice,
+  selectedId: () => inspection.selectedId,
+  reducedMotion: () => progress.value.settings.reducedMotion,
+  snapshot: () => snapshot.value,
+  prologueFrame: () => screen.value === 'intro' ? step.value.finalStatePatch : null,
+  onPrologueReady: () => { dialogueReady.value = true },
+  onContextLost() {
+    if (screen.value === 'intro') dialogueReady.value = true
+    controller.dispatch({ type: 'PAUSE' })
+  },
+})
 let clockFrame = 0
 let lastTick: number | undefined
 let chartUpdatedAt = -Infinity
@@ -109,14 +122,14 @@ function persist() {
 
 function updateSettings(patch: Partial<Progress['settings']>) {
   progress.value.settings = { ...progress.value.settings, ...patch }
-  engine?.setReducedMotion(progress.value.settings.reducedMotion)
+  engine.value?.setReducedMotion(progress.value.settings.reducedMotion)
   persist()
   audio.play('click', progress.value.settings.volume)
 }
 
 function clearSave() {
   progress.value = defaultProgress(level)
-  engine?.setReducedMotion(progress.value.settings.reducedMotion)
+  engine.value?.setReducedMotion(progress.value.settings.reducedMotion)
   persist()
 }
 
@@ -126,12 +139,7 @@ function playCue(cue: 'click' | 'warning' | 'complete') {
 
 function chooseDevice(id: string | null) {
   if (screen.value !== 'play' || snapshot.value.phase === 'result') return
-  if (guide.value) {
-    if (guide.value !== 'select' || id !== 'C') return
-    practiceRatio = snapshot.value.devices.C.commandRatio
-    practiceAdjusted.value = false
-    showGuide('adjust')
-  }
+  if (!acceptDevice(id)) return
   const selected = id === 'boundary' || id === 'pcc' ? null : id
   inspection.select(selected)
   if (selected) playCue('click')
@@ -147,55 +155,13 @@ function command(action: Parameters<typeof controller.dispatch>[0]) {
   if (controller.dispatch(action)) playCue('click')
 }
 
-function showGuide(step: NonNullable<typeof guide.value>) {
-  if (step === 'tasks') missionsCollapsed.value = false
-  guide.value = step
-  nextTick(() => {
-    const target = step === 'start' ? '.play-button'
-      : step === 'adjust' ? '.device-detail .percent-field input' : '#operations-guide-title'
-    document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
-  })
-}
-
-function leavePractice() {
-  if (practiceRatio !== undefined && snapshot.value.devices.C.commandRatio !== practiceRatio) {
-    adjust('C', practiceRatio)
-  }
-  practiceRatio = undefined
-  practiceAdjusted.value = false
-  inspection.select(null)
-}
-
-function advanceGuide() {
-  if (guide.value === 'tasks') {
-    showGuide('select')
-  } else if (guide.value === 'adjust' && practiceAdjusted.value) {
-    leavePractice()
-    showGuide('demand')
-  } else if (guide.value === 'demand') {
-    showGuide('tariff')
-  } else if (guide.value === 'tariff') {
-    showGuide('start')
-  }
-}
-
-function finishGuide() {
-  leavePractice()
-  guide.value = null
-}
-
-function skipGuide() {
-  finishGuide()
-  nextTick(() => document.querySelector<HTMLElement>('.play-button')?.focus({ preventScroll: true }))
-}
-
 function showStep(index: number) {
   stepIndex.value = index
   dialogueReady.value = false
   nextTick(() => {
     if (screen.value !== 'intro' || index !== stepIndex.value) return
-    if (engine && !sceneError.value) {
-      engine.present(step.value.finalStatePatch, () => {
+    if (engine.value && !sceneError.value) {
+      engine.value.present(step.value.finalStatePatch, () => {
         if (screen.value === 'intro' && index === stepIndex.value) dialogueReady.value = true
       })
     } else dialogueReady.value = true
@@ -240,12 +206,11 @@ function previousStep() {
 function showMenu() {
   playCue('click')
   controller.dispatch({ type: 'PAUSE' })
-  leavePractice()
-  guide.value = null
+  finishGuide()
   screen.value = 'menu'
   clearInterlude()
   clearShiftNotice()
-  engine?.present(null, undefined, true)
+  engine.value?.present(null, undefined, true)
 }
 
 function startClock() {
@@ -273,54 +238,18 @@ function markerName(id: string, label: string) {
 
 function adjust(id: string, ratio: number) {
   const changed = controller.dispatch({ type: 'SET_LINE_RATIO', id, ratio })
-  if (changed && guide.value === 'adjust' && id === 'C') practiceAdjusted.value = ratio !== practiceRatio
+  if (changed) recordAdjustment(id, ratio)
 }
 
 function enterLevel() {
   chartCollapsed.value = compactLayout.matches
-  leavePractice()
-  guide.value = null
+  finishGuide()
   screen.value = 'play'
   clearShiftNotice()
   dispatchReview.value = null
-  engine?.present(null, undefined, true)
+  engine.value?.present(null, undefined, true)
   controller.dispatch({ type: 'RETRY' })
   playInterlude('entry')
-}
-
-function bindMarker(id: string, element: unknown) {
-  if (element instanceof HTMLElement) markers.set(id, element)
-  else markers.delete(id)
-}
-
-function mountScene() {
-  if (!canvas.value) return
-  try {
-    engine = createSiteScene(canvas.value, level, site, {
-      select: chooseDevice,
-      project(id, x, y, visible) {
-        const marker = markers.get(id)
-        if (!marker) return
-        marker.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
-        marker.style.visibility = visible ? 'visible' : 'hidden'
-      },
-      contextLost() {
-        sceneError.value = true
-        if (screen.value === 'intro') dialogueReady.value = true
-        controller.dispatch({ type: 'PAUSE' })
-      },
-    })
-    engine.select(inspection.selectedId)
-    engine.setReducedMotion(progress.value.settings.reducedMotion)
-    engine.setReadings(snapshot.value)
-    if (screen.value === 'intro') {
-      engine.present(step.value.finalStatePatch, () => { dialogueReady.value = true }, true)
-    }
-    sceneError.value = false
-  } catch (error) {
-    console.error('Could not initialize the 3D site', error)
-    sceneError.value = true
-  }
 }
 
 function closeDetail() {
@@ -351,19 +280,7 @@ function onVisibility() {
   if (document.hidden) controller.pauseForHidden()
 }
 
-async function retryScene() {
-  engine?.dispose()
-  engine = undefined
-  canvasKey.value++
-  await nextTick()
-  mountScene()
-}
-
-watch(() => inspection.selectedId, (id) => engine?.select(id))
-const unsubscribe = controller.subscribe((next) => {
-  const previous = snapshot.value
-  snapshot.value = next
-  engine?.setReadings(next)
+function updateChartHistory(next: GameSnapshot, previous: GameSnapshot) {
   const now = performance.now()
   if (next.simSec < previous.simSec || next.phase === 'result' || now - chartUpdatedAt >= 370
       || next.demand.completedWindows !== previous.demand.completedWindows
@@ -372,6 +289,9 @@ const unsubscribe = controller.subscribe((next) => {
     loadHistory.value = controller.getLoadHistory()
     demandHistory.value = controller.getDemandHistory()
   }
+}
+
+function notifyEvents(next: GameSnapshot, previous: GameSnapshot) {
   if (next.events.length > previous.events.length &&
     ['coldWarn', 'peakWarn', 'closingWarn'].includes(next.events.at(-1)?.id ?? '')) playCue('warning')
   const shift = next.events.length > previous.events.length
@@ -383,23 +303,33 @@ const unsubscribe = controller.subscribe((next) => {
     playCue(shift.id === 'opening' ? 'complete' : 'warning')
     if (next.pauseReason !== 'opening') shiftTimer = setTimeout(clearShiftNotice, 3700)
   }
-  if (next.phase === 'result' && previous.phase !== 'result') {
-    playCue('complete')
-    inspection.select(null)
-    clearShiftNotice()
-    dispatchReview.value = reviewDispatch(level, tariff, controller.getReplay())
-    const result = evaluateDay(level, next)
-    if (result.passed) {
-      progress.value.unlocked = true
-      const { best } = progress.value
-      const profit = next.billing.estimatedDailyNetNTD
-      if (result.score !== null && (!best || result.score > best.score || (result.score === best.score && profit > best.profit))) {
-        progress.value.best = { score: result.score, profit }
-      }
-      persist()
+}
+
+function settleDay(next: GameSnapshot) {
+  playCue('complete')
+  inspection.select(null)
+  clearShiftNotice()
+  dispatchReview.value = reviewDispatch(level, tariff, controller.getReplay())
+  const result = evaluateDay(level, next)
+  if (result.passed) {
+    progress.value.unlocked = true
+    const { best } = progress.value
+    const profit = next.billing.estimatedDailyNetNTD
+    if (result.score !== null && (!best || result.score > best.score || (result.score === best.score && profit > best.profit))) {
+      progress.value.best = { score: result.score, profit }
     }
-    playInterlude('results')
+    persist()
   }
+  playInterlude('results')
+}
+
+const unsubscribe = controller.subscribe((next) => {
+  const previous = snapshot.value
+  snapshot.value = next
+  engine.value?.setReadings(next)
+  updateChartHistory(next, previous)
+  notifyEvents(next, previous)
+  if (next.phase === 'result' && previous.phase !== 'result') settleDay(next)
   if (next.phase === 'running') startClock()
   else {
     cancelAnimationFrame(clockFrame)
@@ -421,7 +351,7 @@ onUnmounted(() => {
   if (testClock) delete window.__greenGridTestClock
   window.removeEventListener('keydown', onEscape)
   document.removeEventListener('visibilitychange', onVisibility)
-  engine?.dispose()
+  disposeScene()
   audio.dispose()
 })
 </script>

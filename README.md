@@ -85,7 +85,9 @@ src/
 ├── stores/                        頁面共用的 Pinia 狀態
 │   └── inspection.ts              記錄目前選取的設備
 └── views/                         畫面層級的流程與元件組合
-    └── SiteView.vue               串接主選單、序章、營運、結算與 3D 場景
+    ├── SiteView.vue               串接主選單、序章、營運、結算與 3D 場景
+    ├── useOperationsGuide.ts      管理教學步驟、練習數值還原與焦點
+    └── useSiteScene.ts            管理畫布、設備標籤與 3D 場景的載入、重試及清理
 ```
 
 ### 3D 引擎、遊戲流程與模擬
