@@ -15,23 +15,26 @@ const lessons = {
 }
 type GuideStep = keyof typeof lessons
 
-const props = defineProps<{ step: GuideStep; adjusted: boolean; level: LevelConfig; tariff: Tariff }>()
+const props = defineProps<{ step: GuideStep; returning: boolean; adjusted: boolean; level: LevelConfig; tariff: Tariff }>()
 defineEmits<{ next: []; select: []; skip: [] }>()
 const lesson = computed(() => lessons[props.step])
+const text = computed(() => props.returning && props.step === 'start'
+  ? '按亮起的「開始營運」啟動時鐘。營運中也可以按「暫停」再調整產線。'
+  : lesson.value.text)
 const stepNumber = computed(() => Object.keys(lessons).indexOf(props.step) + 1)
 </script>
 
 <template>
   <DialogueCard class="operations-guide" :title="lesson.title" title-id="operations-guide-title"
-    :label="'操作教學 ' + stepNumber + ' / ' + Object.keys(lessons).length">
+    :label="returning ? '營運提示' : '操作教學 ' + stepNumber + ' / ' + Object.keys(lessons).length">
     <div class="dialogue-lesson">
-      <div class="dialogue-paragraphs"><p>{{ lesson.text }}</p></div>
+      <div class="dialogue-paragraphs"><p>{{ text }}</p></div>
       <LessonGraphic v-if="step === 'demand' || step === 'tariff'"
         :visual="step === 'demand' ? 'demand' : 'load-shift'" :level="level" :tariff="tariff" />
       <p v-if="step === 'adjust' && adjusted" class="dialogue-takeaway" role="status">已完成調整。</p>
     </div>
     <template #actions>
-      <button type="button" class="text-button" @click="$emit('skip')">略過操作教學</button>
+      <button v-if="!returning" type="button" class="text-button" @click="$emit('skip')">略過操作教學</button>
       <button v-if="step === 'select'" type="button" class="primary-button" @click="$emit('select')">開啟產線 C</button>
       <button v-else-if="step !== 'start'" type="button" class="primary-button"
         :disabled="step === 'adjust' && !adjusted" @click="$emit('next')">繼續 <span aria-hidden="true">→</span></button>

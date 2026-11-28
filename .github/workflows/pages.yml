@@ -26,8 +26,14 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - id: pages
+      - name: Read GitHub Pages settings
+        id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - name: Report GitHub Pages setup
+        if: failure() && steps.pages.outcome == 'failure'
+        env:
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: echo "::error title=GitHub Pages setup::Check that Pages is enabled and Source is set to GitHub Actions at ${REPOSITORY_URL}/settings/pages."
       - run: npm ci
       - run: npm run build -- --base "${PAGES_BASE_PATH}/"
         env:

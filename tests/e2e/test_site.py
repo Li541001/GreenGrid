@@ -80,6 +80,16 @@ class SiteTest(unittest.TestCase):
             expect(page.locator('[data-marker="A"]')).to_be_visible(timeout=12000)
         return page
 
+    def check_returning_guide(self, page):
+        tasks = page.get_by_role("region", name="先確認今日任務")
+        expect(tasks).to_be_visible()
+        expect(page.locator(".mission-panel")).to_have_class("mission-panel card guided-control")
+        expect(page.get_by_role("button", name="今日任務")).to_have_attribute("aria-expanded", "true")
+        expect(page.get_by_role("button", name="開始營運")).to_be_disabled()
+        tasks.get_by_role("button", name="繼續").click()
+        expect(page.get_by_role("region", name="輪到你指揮了")).to_be_visible()
+        expect(page.get_by_role("button", name="開始營運")).to_be_focused()
+
     def test_desktop_layout_and_device_details(self):
         for width, height in [(1024, 768), (1440, 900), (1920, 1080)]:
             with self.subTest(viewport=(width, height)):
@@ -222,6 +232,7 @@ class SiteTest(unittest.TestCase):
         expect(clock).to_have_text("00:00:00")
         expect(page.get_by_test_id("grid-power")).to_have_text("40 / 120 kW")
         expect(page.get_by_test_id("grid-power").locator(".over-contract")).to_have_count(0)
+        self.check_returning_guide(page)
 
     def test_walks_all_prologue_steps_then_replays_and_skips(self):
         page = self.open_site(enter=False, reduced_motion="no-preference")
@@ -292,12 +303,13 @@ class SiteTest(unittest.TestCase):
         expect(percent).to_have_value("100")
         expect(page.locator('[data-marker="A"]')).to_be_visible()
         expect(page.locator('[data-marker="boundary"], [data-marker="pcc"]')).to_have_count(0)
+        page.get_by_role("button", name="今日任務").click()
+        expect(page.get_by_role("button", name="今日任務")).to_have_attribute("aria-expanded", "false")
         page.get_by_role("button", name="返回主選單").click()
         page.get_by_role("button", name="重看序章").click()
         page.get_by_role("button", name="略過序章").click()
         expect(page.get_by_test_id("game-clock")).to_have_text("00:00:00")
-        expect(page.get_by_role("button", name="開始營運")).to_be_enabled()
-        expect(page.locator(".operations-guide")).to_have_count(0)
+        self.check_returning_guide(page)
         expect(page.locator('[data-marker="grid"]')).to_be_visible()
 
     def test_all_events_are_listed_and_older_entries_reveal_on_hover(self):
@@ -356,6 +368,7 @@ class SiteTest(unittest.TestCase):
             page.get_by_role("button", name="重新開始").click()
             expect(page.get_by_test_id("game-clock")).to_have_text("00:00:00")
             expect(page.locator("canvas.site-canvas")).to_have_count(1)
+            self.check_returning_guide(page)
             page.get_by_role("button", name="開始營運").click()
             page.evaluate("window.__greenGridTestClock(900)")
             expect(page.get_by_test_id("final-profit")).to_have_text("NT$ 1,076.92")

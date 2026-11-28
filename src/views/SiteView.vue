@@ -94,7 +94,7 @@ function playInterlude(kind: 'entry' | 'results') {
   const reduced = progress.value.settings.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches
   interludeTimer = setTimeout(() => {
     interlude.value = null
-    if (kind === 'entry' && !progress.value.operationsGuideSeen) showGuide('tasks')
+    if (kind === 'entry') showGuide('tasks')
     if (kind === 'results') nextTick(() => document.querySelector<HTMLElement>('.day-summary')?.focus({ preventScroll: true }))
   }, reduced ? 180 : kind === 'entry' ? 2000 : 1750)
 }
@@ -165,7 +165,7 @@ function leavePractice() {
 
 function advanceGuide() {
   if (guide.value === 'tasks') {
-    showGuide('select')
+    showGuide(progress.value.operationsGuideSeen ? 'start' : 'select')
   } else if (guide.value === 'adjust' && practiceAdjusted.value) {
     leavePractice()
     showGuide('demand')
@@ -179,8 +179,10 @@ function advanceGuide() {
 function finishGuide() {
   leavePractice()
   guide.value = null
-  progress.value.operationsGuideSeen = true
-  persist()
+  if (!progress.value.operationsGuideSeen) {
+    progress.value.operationsGuideSeen = true
+    persist()
+  }
 }
 
 function skipGuide() {
@@ -215,15 +217,13 @@ function openLevel() {
     startPrologue()
     return
   }
-  retryDay()
-  playInterlude('entry')
+  enterLevel()
 }
 
 function finishPrologue() {
   progress.value.introSeen = true
   persist()
-  retryDay()
-  playInterlude('entry')
+  enterLevel()
 }
 
 function nextStep() {
@@ -277,15 +277,15 @@ function adjust(id: string, ratio: number) {
   if (changed && guide.value === 'adjust' && id === 'C') practiceAdjusted.value = ratio !== practiceRatio
 }
 
-function retryDay() {
+function enterLevel() {
   leavePractice()
   guide.value = null
   screen.value = 'play'
-  clearInterlude()
   clearShiftNotice()
   dispatchReview.value = null
   engine?.present(null, undefined, true)
   controller.dispatch({ type: 'RETRY' })
+  playInterlude('entry')
 }
 
 function bindMarker(id: string, element: unknown) {
@@ -496,7 +496,7 @@ onUnmounted(() => {
       <DaySummary v-if="screen === 'play' && snapshot.phase === 'result' && !interlude && dispatchReview"
         :level="level" :snapshot="snapshot" :tariff="tariff" :forecast="forecast" :load="loadHistory" :demand="demandHistory"
         :review="dispatchReview"
-        @retry="retryDay" @menu="showMenu"
+        @retry="enterLevel" @menu="showMenu"
       />
 
       <Transition name="chart-card" :css="!progress.settings.reducedMotion">
@@ -528,10 +528,11 @@ onUnmounted(() => {
         </aside>
       </Transition>
       <div v-if="guide" class="guide-shade" aria-hidden="true"></div>
-      <OperationsGuide v-if="guide" :step="guide" :adjusted="practiceAdjusted" :level="level" :tariff="tariff"
+      <OperationsGuide v-if="guide" :step="guide" :returning="progress.operationsGuideSeen"
+        :adjusted="practiceAdjusted" :level="level" :tariff="tariff"
         @next="advanceGuide" @select="chooseDevice('C')" @skip="skipGuide" />
       <Transition name="interlude">
-        <LevelInterlude v-if="screen === 'play' && interlude" :kind="interlude" :title="level.title"
+        <LevelInterlude v-if="screen === 'play' && interlude" :key="interlude" :kind="interlude" :title="level.title"
           :reduced-motion="progress.settings.reducedMotion" />
       </Transition>
       <div class="camera-guide" v-if="!sceneError && screen === 'play' && snapshot.phase !== 'result'">

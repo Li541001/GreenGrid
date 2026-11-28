@@ -1,6 +1,6 @@
 # GreenGrid 微電網指揮官
 
-從主選單開始遊戲，依序完成或略過 16 幕序章。首次進入第一關會暫停並顯示操作教學，讓玩家試調產線 C，再透過圖卡認識需量反應及時間電價套利。按「開始營運」啟動時鐘。一天從 00:00 走到 24:00，1× 的有效運轉時間為 15 分鐘，3× 為 5 分鐘。08:00 開工與 18:00 下班會另行提示。首次到 08:00 會自動暫停，方便在開工時調度。
+從主選單開始遊戲，依序完成或略過 16 幕序章。每次進入第一關或在結算後重玩，都會暫停並提示玩家查看今日任務。初次還會引導玩家試調產線 C，再透過圖卡認識需量反應及時間電價套利。按「開始營運」啟動時鐘。一天從 00:00 走到 24:00，1× 的有效運轉時間為 15 分鐘，3× 為 5 分鐘。08:00 開工與 18:00 下班會另行提示。首次到 08:00 會自動暫停，方便在開工時調度。
 
 拖曳可平移鏡頭，Ctrl＋滾輪可縮放。點選模型或場景上的設備名稱可看詳情。產線滑桿和數字欄接受 0–100% 的連續設定，在數字欄輸入後按 Enter 或移開焦點即可套用。點選工廠可同時調整三條產線。Esc 可收起詳情或暫停。結算可看產量、需量、費用、基準與最佳參考差距，以及策略回顧。
 
@@ -22,6 +22,8 @@ python -m http.server 4173 --bind 127.0.0.1 --directory dist
 ### GitHub Pages
 
 在儲存庫的 **Settings → Pages → Build and deployment**，將 **Source** 設為 **GitHub Actions**。此後推送到 `main`，或在 **Actions** 手動執行 **Deploy GreenGrid to GitHub Pages**，工作流程會以 Pages 提供的路徑建置並部署 `dist/`。在 `Li541001/GreenGrid` 部署成功後，預設網址為 [li541001.github.io/GreenGrid/](https://li541001.github.io/GreenGrid/)。
+
+若工作流程在 `configure-pages` 回報 `Get Pages site failed / Not Found`，請先在儲存庫的 [Pages 設定](https://github.com/Li541001/GreenGrid/settings/pages) 確認發佈來源，再重跑失敗的工作。
 
 ## 測試
 
