@@ -62,8 +62,12 @@ export class SiteCamera {
   }
 
   zoomAt(x: number, y: number, wheelPixels: number) {
+    this.zoomByAt(x, y, Math.exp(-wheelPixels * 0.0015))
+  }
+
+  zoomByAt(x: number, y: number, scale: number) {
     const zoom = this.camera.zoom
-    const nextZoom = MathUtils.clamp(zoom * Math.exp(-wheelPixels * 0.0015), 0.75, 2.65)
+    const nextZoom = MathUtils.clamp(zoom * scale, 0.75, 2.65)
     const dx = x - this.width / 2
     const dy = y - this.height / 2
     this.target.add(this.groundOffset(dx, dy, zoom))

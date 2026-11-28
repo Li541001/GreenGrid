@@ -102,6 +102,77 @@ class SiteTest(unittest.TestCase):
         expect(page.get_by_role("region", name="輪到你指揮了")).to_be_visible()
         expect(page.get_by_role("button", name="開始營運")).to_be_focused()
 
+    def test_touch_pinch_and_compact_controls(self):
+        for width, height in [(360, 640), (820, 1180), (1180, 820)]:
+            with self.subTest(viewport=(width, height)):
+                page = self.browser.new_page(
+                    viewport={"width": width, "height": height},
+                    is_mobile=True, has_touch=True, reduced_motion="reduce",
+                )
+                self.addCleanup(page.close)
+                page.goto(self.test_url)
+                page.get_by_role("button", name="開始遊戲").tap()
+                expect(page.get_by_role("heading", name="你負責工廠的一天")).to_be_visible()
+                page.get_by_role("button", name="略過序章").tap()
+                self.check_returning_guide(page)
+                page.get_by_role("button", name="開始營運").tap()
+                expect(page.get_by_test_id("grid-power")).to_be_visible()
+                chart = page.get_by_role("button", name="用電觀測")
+                if width < height:
+                    expect(chart).to_have_attribute("aria-expanded", "false")
+                    chart.tap()
+                    expect(chart).to_have_attribute("aria-expanded", "true")
+                    chart.tap()
+                canvas = page.locator(".site-canvas")
+                expect(canvas).to_be_visible()
+                page.evaluate("window.scrollTo(0, 0)")
+                page.wait_for_function("""() => ['A', 'C'].every(id =>
+                    getComputedStyle(document.querySelector('[data-marker="' + id + '"]')).visibility === 'visible')
+                """)
+                distance = """() => {
+                    const x = id => document.querySelector('[data-marker="' + id + '"]').getBoundingClientRect().x;
+                    return Math.abs(x('A') - x('C'));
+                }"""
+                before = page.evaluate(distance)
+                points = page.evaluate("""() => {
+                    const canvas = document.querySelector('.site-canvas');
+                    const rect = canvas.getBoundingClientRect();
+                    for (const y of [.65, .7, .55, .6, .45]) {
+                        const at = x => ({x: rect.x + x * rect.width, y: rect.y + y * rect.height});
+                        const pair = [at(.38), at(.62)];
+                        if (pair.every(({x,y}) => document.elementFromPoint(x,y) === canvas)) {
+                            return pair.map((point,id) => ({...point,id}));
+                        }
+                    }
+                    throw Error('No unobstructed two-finger gesture area');
+                }""")
+                touch = page.context.new_cdp_session(page)
+                def dispatch(kind, touch_points):
+                    touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": touch_points})
+                dispatch("touchStart", points)
+                spread = min(width * 0.09, 65)
+                dispatch("touchMove", [
+                    {**points[0], "x": points[0]["x"] - spread},
+                    {**points[1], "x": points[1]["x"] + spread},
+                ])
+                dispatch("touchEnd", [])
+                page.wait_for_function("(before) => (" + distance + ")() > before * 1.15", arg=before)
+                expect(page.locator(".device-detail")).to_have_count(0)
+                page.get_by_role("button", name="重設視角").tap()
+                page.get_by_role("button", name="產線 C", exact=True).tap()
+                expect(page.get_by_role("spinbutton", name="產線 C 功率百分比")).to_be_visible()
+                page.get_by_role("button", name="關閉設備詳情").tap()
+                expect(page.locator(".device-detail")).to_have_count(0)
+                page.evaluate("window.__greenGridTestClock(900)")
+                page.get_by_role("button", name="繼續營運").tap()
+                page.evaluate("window.__greenGridTestClock(900)")
+                summary = page.locator(".day-summary")
+                expect(summary.get_by_role("heading", name="今日營運結束")).to_be_visible()
+                summary.get_by_role("button", name="重新開始").scroll_into_view_if_needed()
+                expect(summary.get_by_role("button", name="重新開始")).to_be_in_viewport()
+                self.assertTrue(summary.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+
     def test_desktop_layout_and_device_details(self):
         for width, height in [(1024, 768), (1440, 900), (1920, 1080)]:
             with self.subTest(viewport=(width, height)):

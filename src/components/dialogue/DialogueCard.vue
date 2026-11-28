@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import textCatalog from '../../content/text/zh-TW/common.json'
+
+const copy = textCatalog.dialogue
 defineProps<{ title: string; titleId: string; label: string }>()
 </script>
 
@@ -19,7 +22,7 @@ defineProps<{ title: string; titleId: string; label: string }>()
       <path d="m40 80 5 3 6-3v12H40z" fill="#f6ecd7" />
     </svg>
     <div class="dialogue-content">
-      <div class="dialogue-kicker"><strong>林工程師</strong><span>{{ label }}</span></div>
+      <div class="dialogue-kicker"><strong>{{ copy.speaker }}</strong><span>{{ label }}</span></div>
       <h2 :id="titleId" tabindex="-1">{{ title }}</h2>
       <slot />
       <div class="dialogue-actions"><slot name="actions" /></div>

@@ -1,3 +1,5 @@
+import copy from '../content/text/zh-TW/common.json'
+
 const units = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 })
 const power = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 3 })
 const rate = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 5 })
@@ -15,4 +17,8 @@ export function formatGameTime(second: number, showSeconds = false) {
   return parts.map((part) => String(part).padStart(2, '0')).join(':')
 }
 
-export const periodNames = { peak: '尖峰', semi: '半尖峰', satSemi: '週六半尖峰', off: '離峰' }
+export const periodNames = copy.tariffPeriods
+
+export function formatCopy(template: string, values: Record<string, string | number>) {
+  return template.replace(/\{(\w+)\}/g, (token, key: string) => String(values[key] ?? token))
+}

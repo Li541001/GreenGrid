@@ -14,11 +14,6 @@ export const positions: Record<string, readonly [x: number, z: number]> = {
   cold: [20.6, -4.15], base: [8.1, -4.45], A: [7.4, 2.8], B: [14.1, 2.8], C: [20.8, 2.8],
 }
 
-export const sceneMarkers: Record<string, string> = {
-  grid: '台電配電', boundary: '責任分界', meter: '計費電表', pcc: '預定 PCC',
-  factory: '工廠總覽', base: '基礎維生', cold: '冷凍冷藏', A: 'A', B: 'B', C: 'C',
-}
-
 export const sceneLabels: Record<string, [number, number, number]> = {
   grid: [0, 5.9, 0], boundary: [0, 0.3, 0.95], meter: [0, 2.35, 0], pcc: [0, 0.3, 0.95],
   factory: [0, 5.7, -6.5], base: [0, 2.4, 0],

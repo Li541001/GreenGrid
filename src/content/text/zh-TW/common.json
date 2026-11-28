@@ -1,0 +1,89 @@
+{
+  "app": {
+    "loadFailed": "無法讀取關卡",
+    "loadFailedHelp": "請檢查關卡設定，再重新載入。",
+    "reload": "重新載入"
+  },
+  "header": {
+    "pause": "暫停",
+    "start": "開始營運",
+    "resume": "繼續營運",
+    "prologue": "序章",
+    "importAndContract": "瞬時購電 / 契約",
+    "overContract": "瞬時功率已超過契約容量",
+    "dailyProfit": "今日估算淨收益",
+    "speed": "模擬倍速",
+    "topSpeed": " 極速",
+    "settled": "已結算"
+  },
+  "transitions": {
+    "endOfDay": "24:00 營運結束",
+    "summary": "結算分析"
+  },
+  "menu": {
+    "navigation": "主選單",
+    "home": "首頁",
+    "levelSelection": "關卡選擇",
+    "settings": "設定",
+    "startGame": "開始遊戲",
+    "replayPrologue": "重看序章",
+    "bestScore": "最佳",
+    "pointsAndCurrency": "分 · NT$",
+    "playable": "可遊玩",
+    "secondLevel": "第二關",
+    "nextLevelTitle": "再生能源與自發自用",
+    "inDevelopment": "開發中",
+    "locked": "未開放",
+    "volume": "音量",
+    "reducedMotion": "減少動態與運鏡",
+    "saveRecovery": "本機存檔無法沿用。",
+    "resetSave": "重建存檔"
+  },
+  "prologue": {
+    "progressPrefix": "序章 ",
+    "movingCamera": "運鏡中…",
+    "skipPrologue": "略過序章",
+    "previous": "上一步"
+  },
+  "tutorial": {
+    "progressPrefix": "操作教學 ",
+    "adjustmentDone": "已完成調整。",
+    "skipTutorial": "略過操作教學",
+    "openLineC": "開啟產線 C"
+  },
+  "dialogue": {
+    "speaker": "林工程師"
+  },
+  "chart": {
+    "title": "全天瞬時購電",
+    "actual": "實際",
+    "forecast": "預測",
+    "accessibleChart": "瞬時購電全天曲線，時間軸 00 到 24 時。可用左右方向鍵查詢。",
+    "powerAxis": "瞬時購電（kW）",
+    "contract": "契約容量",
+    "legend": "瞬時購電圖例",
+    "baseline": "基準預測",
+    "actualImport": "實際購電",
+    "currentTime": "目前時間",
+    "tariffLegend": "電價時段背景圖例"
+  },
+  "lineControl": {
+    "linePrefix": "產線 ",
+    "sliderSuffix": " 功率滑桿",
+    "percentSuffix": " 功率百分比",
+    "inactive": "目前停機，可預設運轉比例"
+  },
+  "tariffPeriods": {
+    "peak": "尖峰",
+    "semi": "半尖峰",
+    "satSemi": "週六半尖峰",
+    "off": "離峰"
+  },
+  "shared": {
+    "gameTitle": "微電網指揮官",
+    "firstLevel": "第一關",
+    "enterFirstLevel": "進入第一關",
+    "next": "繼續",
+    "mainMenu": "返回主選單"
+  }
+}

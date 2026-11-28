@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import textCatalog from '../../content/text/zh-TW/common.json'
 import { onMounted, onUnmounted, ref } from 'vue'
+
+const copy = textCatalog.transitions
 
 const props = defineProps<{ kind: 'entry' | 'results'; title: string; reducedMotion: boolean }>()
 const field = ref<HTMLCanvasElement>()
@@ -75,8 +78,8 @@ onUnmounted(() => cancelAnimationFrame(animation))
           <path v-else d="M7 29h26M11 24l7-7 5 3 8-11M26 9h5v5" />
         </svg>
       </div>
-      <span>{{ kind === 'entry' ? '第一關' : '24:00 營運結束' }}</span>
-      <h2>{{ kind === 'entry' ? title : '結算分析' }}</h2>
+      <span>{{ kind === 'entry' ? textCatalog.shared.firstLevel : copy.endOfDay }}</span>
+      <h2>{{ kind === 'entry' ? title : copy.summary }}</h2>
     </div>
   </section>
 </template>

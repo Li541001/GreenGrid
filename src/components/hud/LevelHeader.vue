@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import textCatalog from '../../content/text/zh-TW/common.json'
 import { computed } from 'vue'
 import { formatGameTime, formatMoney, formatPower } from '../../app/format'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { Command, GameSnapshot } from '../../game/controller/gameController'
+
+const copy = textCatalog.header
 
 const props = defineProps<{
   level: LevelConfig; snapshot: GameSnapshot; screen: 'menu' | 'intro' | 'play'; starting?: boolean; guideStart?: boolean
@@ -11,8 +14,8 @@ const emit = defineEmits<{ command: [command: Command]; menu: [] }>()
 const interactive = computed(() => props.screen === 'play')
 const brandMarkUrl = import.meta.env.BASE_URL + 'favicon.svg'
 const speeds = computed(() => props.level.clock.speeds.filter((speed) => speed > 0))
-const toggleLabel = computed(() => props.snapshot.phase === 'running' ? '暫停'
-  : props.snapshot.simSec === 0 ? '開始營運' : '繼續營運')
+const toggleLabel = computed(() => props.snapshot.phase === 'running' ? copy.pause
+  : props.snapshot.simSec === 0 ? copy.start : copy.resume)
 
 function selectSpeed(event: Event) {
   if (event.target instanceof HTMLSelectElement) {
@@ -25,22 +28,22 @@ function selectSpeed(event: Event) {
   <header class="level-header" :class="{ 'level-header-playing': interactive }">
     <div class="brand">
       <img class="brand-mark" :src="brandMarkUrl" alt="" />
-      <div><strong>GreenGrid</strong><span>微電網指揮官</span></div>
+      <div><strong>GreenGrid</strong><span>{{ textCatalog.shared.gameTitle }}</span></div>
     </div>
     <div v-if="screen !== 'menu'" class="chapter">
-      <span class="chapter-number">{{ interactive ? '第一關' : '序章' }}</span>
+      <span class="chapter-number">{{ interactive ? textCatalog.shared.firstLevel : copy.prologue }}</span>
       <span v-if="interactive" class="chapter-title">{{ level.title }}</span>
     </div>
     <dl v-if="interactive" class="header-readings">
       <div>
-        <dt>瞬時購電 / 契約</dt>
-        <dd data-testid="grid-power" :title="snapshot.gridKW > level.tariff.contractKW.regular ? '瞬時功率已超過契約容量' : undefined">
+        <dt>{{ copy.importAndContract }}</dt>
+        <dd data-testid="grid-power" :title="snapshot.gridKW > level.tariff.contractKW.regular ? copy.overContract : undefined">
           <span :class="{ 'over-contract': snapshot.gridKW > level.tariff.contractKW.regular }">{{ formatPower(snapshot.gridKW) }}</span>
           / {{ level.tariff.contractKW.regular }} <small>kW</small>
         </dd>
       </div>
       <div>
-        <dt>今日估算淨收益</dt>
+        <dt>{{ copy.dailyProfit }}</dt>
         <dd data-testid="net-profit"><small>NT$</small> {{ formatMoney(snapshot.billing.estimatedDailyNetNTD) }}</dd>
       </div>
     </dl>
@@ -50,10 +53,10 @@ function selectSpeed(event: Event) {
         <strong class="clock" data-testid="game-clock">{{ formatGameTime(snapshot.simSec, true) }}</strong>
       </div>
       <label v-if="interactive" class="speed-control">
-        <span class="visually-hidden">模擬倍速</span>
-        <select :value="snapshot.selectedSpeed" :disabled="snapshot.phase === 'result'" aria-label="模擬倍速" @change="selectSpeed">
+        <span class="visually-hidden">{{ copy.speed }}</span>
+        <select :value="snapshot.selectedSpeed" :disabled="snapshot.phase === 'result'" :aria-label="copy.speed" @change="selectSpeed">
           <option v-for="speed in speeds" :key="speed" :value="speed">
-            {{ speed }}×{{ speed === speeds.at(-1) ? ' 極速' : '' }}
+            {{ speed }}×{{ speed === speeds.at(-1) ? copy.topSpeed : '' }}
           </option>
         </select>
       </label>
@@ -70,8 +73,8 @@ function selectSpeed(event: Event) {
         </svg>
         {{ toggleLabel }}
       </button>
-      <span v-else-if="interactive" class="operation-complete">已結算</span>
-      <button v-if="interactive" type="button" class="quiet-button header-menu" aria-label="返回主選單" title="返回主選單" @click="emit('menu')">
+      <span v-else-if="interactive" class="operation-complete">{{ copy.settled }}</span>
+      <button v-if="interactive" type="button" class="quiet-button header-menu" :aria-label="textCatalog.shared.mainMenu" :title="textCatalog.shared.mainMenu" @click="emit('menu')">
         <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
           <path d="M3 4.5h12M3 9h12M3 13.5h12" />
         </svg>

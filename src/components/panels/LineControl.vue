@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import textCatalog from '../../content/text/zh-TW/common.json'
 import { computed, ref, watch } from 'vue'
 import { formatPower } from '../../app/format'
 import type { DeviceState } from '../../simulation/types'
+
+const copy = textCatalog.lineControl
 
 const props = defineProps<{ state: DeviceState; disabled: boolean; title: string }>()
 const emit = defineEmits<{ adjust: [id: string, ratio: number] }>()
@@ -51,19 +54,19 @@ function endEdit(event: KeyboardEvent, cancel = false) {
     <div class="line-control-fields">
       <input
         type="range" min="0" max="100" step="any" :value="percent"
-        :disabled="disabled" :aria-label="'產線 ' + state.id + ' 功率滑桿'"
+        :disabled="disabled" :aria-label="copy.linePrefix + state.id + copy.sliderSuffix"
         @input="onSlider"
       />
       <label class="percent-field">
         <input
           :value="draft" type="number" inputmode="decimal" min="0" max="100" step="any"
-          :disabled="disabled" :aria-label="'產線 ' + state.id + ' 功率百分比'"
+          :disabled="disabled" :aria-label="copy.linePrefix + state.id + copy.percentSuffix"
           @input="draft = ($event.currentTarget as HTMLInputElement).value" @focus="editing = true" @blur="commit"
           @keydown.enter.prevent="endEdit" @keydown.esc.stop.prevent="endEdit($event, true)"
         />
         <span>%</span>
       </label>
     </div>
-    <small v-if="state.status === 'off' && !disabled">目前停機，可預設運轉比例</small>
+    <small v-if="state.status === 'off' && !disabled">{{ copy.inactive }}</small>
   </div>
 </template>

@@ -219,6 +219,11 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
       camera.zoomAt(x, y, delta)
       invalidate()
     },
+    pinch(x, y, scale) {
+      if (presentation) return
+      camera.zoomByAt(x, y, scale)
+      invalidate()
+    },
     pick(x, y) {
       if (!width || !height || presentation) return
       point.set(x / width * 2 - 1, 1 - y / height * 2)

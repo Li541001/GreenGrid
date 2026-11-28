@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import textCatalog from '../../content/text/zh-TW/level-01.json'
 import { computed } from 'vue'
-import { formatGameTime, formatMoney, formatPower, formatRate, formatUnits, periodNames } from '../../app/format'
+import { formatCopy, formatGameTime, formatMoney, formatPower, formatRate, formatUnits, periodNames } from '../../app/format'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { Tariff } from '../../simulation/economics'
+
+const copy = textCatalog.illustrations
 
 const { visual, level, tariff } = defineProps<{ visual: string; level: LevelConfig; tariff: Tariff }>()
 const load = computed(() => level.fixedLoads.find(({ id }) => id === visual))
@@ -30,45 +33,50 @@ const backlogUnits = computed(() => {
   return lineC?.mode === 'backlog' ? lineC.orderUnits : 0
 })
 const laneLabels: Record<string, { caption: string; nodes: { label: string; detail: string }[] }> = {
-  supply: { caption: '本關購電路徑', nodes: [
-    { label: '台電配電', detail: '供給全廠' }, { label: '受電與計費', detail: '電表量測購電' },
-    { label: '變壓與配電', detail: '分送各負載' },
+  supply: { caption: copy.supplyRoute, nodes: [
+    { label: copy.gridSupply, detail: copy.gridDetail }, { label: copy.billingPoint, detail: copy.billingDetail },
+    { label: copy.distribution, detail: copy.distributionDetail },
   ] },
-  boundary: { caption: '設備維護責任示意', nodes: [
-    { label: '台電側', detail: '台電開關等供電設備' }, { label: '責任分界', detail: '設備產權及維護責任' },
-    { label: '用戶側', detail: '廠內受電、變壓設備' },
+  boundary: { caption: copy.boundaryHeading, nodes: [
+    { label: copy.utilitySide, detail: copy.utilityEquipment }, { label: copy.ownershipBoundary, detail: copy.ownershipDetail },
+    { label: copy.customerSide, detail: copy.customerEquipment },
   ] },
-  'meter-sides': { caption: '以計費電表劃分表前與表後', nodes: [
-    { label: '表前', detail: '台電供電側' }, { label: '計費電表', detail: '購電計量位置' },
-    { label: '表後', detail: '工廠與負載側' },
+  'meter-sides': { caption: copy.meterSides, nodes: [
+    { label: copy.upstream, detail: copy.upstreamDetail }, { label: copy.meter, detail: copy.meterDetail },
+    { label: copy.downstream, detail: copy.downstreamDetail },
   ] },
-  pcc: { caption: '本案場的表後連接位置', nodes: [
-    { label: '計費電表', detail: '記錄購電' }, { label: '預定 PCC', detail: '兩系統共同連接處' },
-    { label: '後續微電網', detail: '廠內負載、發電或儲能' },
+  pcc: { caption: copy.connectionHeading, nodes: [
+    { label: copy.meter, detail: copy.meterPurpose }, { label: copy.pccTitle, detail: copy.pccDetail },
+    { label: copy.futureMicrogrid, detail: copy.microgridDetail },
   ] },
 }
 const lane = computed(() => laneLabels[visual])
 const metrics = computed(() => {
   switch (visual) {
-    case 'instant':
-      return [
-        { value: '100% · 40 kW', label: '每條線滿載，每小時 100 單位' },
-        { value: '50% · 20 kW', label: '每條線半載，每小時 50 單位' },
-      ]
+    case 'instant': {
+      const line = level.lines.find(({ mode }) => mode === 'instant')
+      if (!line) return []
+      return [1, 0.5].map((ratio) => ({
+        value: ratio * 100 + '% · ' + formatPower(line.ratedKW * ratio) + ' kW',
+        label: formatCopy(ratio === 1 ? copy.fullRate : copy.halfRate, {
+          units: formatUnits(line.unitsPerHour * ratio),
+        }),
+      }))
+    }
     case 'backlog':
       return [
-        { value: formatUnits(backlogUnits.value) + ' 單位', label: 'C 訂單總量' },
-        { value: formatUnits(level.objectives.minUnitsByLine.C) + ' 單位', label: 'C 訂單最低門檻' },
+        { value: formatUnits(backlogUnits.value) + copy.units, label: copy.orderSize },
+        { value: formatUnits(level.objectives.minUnitsByLine.C) + copy.units, label: copy.orderTarget },
       ]
     case 'meter':
       return [
-        { value: '累計 kWh', label: '一段期間買了多少電' },
-        { value: '每窗平均 kW', label: '15 分鐘平均，記錄最高需量' },
+        { value: copy.energy, label: copy.energyExplanation },
+        { value: copy.averageDemand, label: copy.demandExplanation },
       ]
     case 'mission':
       return [
-        { value: formatUnits(level.objectives.minTotalUnits) + ' 單位', label: '全廠最低產量' },
-        { value: formatUnits(level.objectives.minUnitsByLine.C) + ' 單位', label: 'C 訂單最低產量' },
+        { value: formatUnits(level.objectives.minTotalUnits) + copy.units, label: copy.totalTarget },
+        { value: formatUnits(level.objectives.minUnitsByLine.C) + copy.units, label: copy.orderMinimum },
       ]
     default:
       return []
@@ -78,7 +86,7 @@ const metrics = computed(() => {
 
 <template>
   <figure v-if="visual === 'tariff'" class="lesson-graphic">
-    <figcaption>今日時段與適用流動電價（NT$/kWh）</figcaption>
+    <figcaption>{{ copy.timeTariff }}</figcaption>
     <div class="lesson-timeline">
       <div v-for="slot in tariff.schedule" :key="slot.startSec" :class="'chart-band-' + slot.period"
         :style="{ flexGrow: slot.endSec - slot.startSec }">
@@ -95,17 +103,17 @@ const metrics = computed(() => {
     </ul>
   </figure>
   <figure v-else-if="visual === 'load-shift' && shiftExample.length && lineC" class="lesson-graphic">
-    <figcaption>產線 C 滿載 1 小時（{{ formatPower(lineC.ratedKW) }} kWh）</figcaption>
+    <figcaption>{{ formatCopy(copy.fullLoadHour, { energy: formatPower(lineC.ratedKW) }) }}</figcaption>
     <ol class="lesson-lane shift-comparison">
       <li v-for="slot in shiftExample" :key="slot.period" :class="'chart-band-' + slot.period">
         <span>{{ slot.time }}・{{ periodNames[slot.period] }}</span>
         <strong>NT$ {{ formatMoney(slot.cost) }}</strong>
       </li>
     </ol>
-    <p class="lesson-savings">移轉後流動電費少 <strong>NT$ {{ formatMoney(shiftExample[0].cost - shiftExample[1].cost) }}</strong></p>
+    <p class="lesson-savings">{{ copy.costSavings }} <strong>NT$ {{ formatMoney(shiftExample[0].cost - shiftExample[1].cost) }}</strong></p>
   </figure>
   <figure v-else-if="visual === 'demand'" class="lesson-graphic demand-example">
-    <figcaption>同一個 15 分鐘時窗的用電範例</figcaption>
+    <figcaption>{{ copy.demandExample }}</figcaption>
     <svg class="demand-plot" viewBox="0 0 300 62" preserveAspectRatio="none" aria-hidden="true">
       <path d="M0 62V5H100V62Z" fill="#efbc96" />
       <path d="M100 62V28H300V62Z" fill="#b4cfa4" />
@@ -113,13 +121,13 @@ const metrics = computed(() => {
       <path d="M0 20H300" stroke="#416253" stroke-width="2" />
     </svg>
     <div class="demand-example-parts">
-      <div><span>前 5 分鐘</span><strong>150 kW</strong></div>
-      <div><span>後 10 分鐘</span><strong>90 kW</strong></div>
+      <div><span>{{ copy.firstFiveMinutes }}</span><strong>150 kW</strong></div>
+      <div><span>{{ copy.nextTenMinutes }}</span><strong>90 kW</strong></div>
     </div>
-    <p><strong>全窗平均 110 kW</strong> <span>｜虛線為 {{ tariff.contractKW }} kW 契約容量</span></p>
+    <p><strong>{{ copy.averageExample }}</strong> <span>{{ copy.contractLine }} {{ tariff.contractKW }} {{ copy.contractCapacity }}</span></p>
   </figure>
   <figure v-else-if="load || visual === 'shift'" class="lesson-graphic">
-    <figcaption>{{ load ? load.name + '的用電班表' : '工廠的一日班表' }}</figcaption>
+    <figcaption>{{ load ? load.name + copy.scheduleSuffix : copy.plantSchedule }}</figcaption>
     <div v-if="load" class="lesson-profile">
       <div v-for="[start, end, power] in load.profile" :key="start" :class="{ 'is-load-rise': power > load.ratedKW }">
         <span>{{ formatGameTime(start * 60) }}–{{ formatGameTime(end * 60) }}</span>
@@ -127,8 +135,8 @@ const metrics = computed(() => {
       </div>
     </div>
     <div v-else class="lesson-profile">
-      <div><span>全天固定供電</span><strong>冷藏、基礎維生</strong></div>
-      <div><span>08:00–18:00</span><strong>產線 A、B、C</strong></div>
+      <div><span>{{ copy.fixedSupply }}</span><strong>{{ copy.fixedEquipment }}</strong></div>
+      <div><span>08:00–18:00</span><strong>{{ copy.productionLines }}</strong></div>
     </div>
   </figure>
   <figure v-else-if="lane" class="lesson-graphic">

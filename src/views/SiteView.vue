@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import textCatalog from '../content/text/zh-TW/level-01.json'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
 import OperationsChart from '../components/charts/OperationsChart.vue'
@@ -13,7 +14,6 @@ import LevelHeader from '../components/hud/LevelHeader.vue'
 import { createSite } from '../content/devices/site'
 import { createPrologue } from '../content/dialogues/prologue'
 import type { LevelConfig } from '../content/levels/schema'
-import { sceneMarkers } from '../engine3d/models/siteModels'
 import { createSiteScene } from '../engine3d/scene/createSiteScene'
 import { createGameController } from '../game/controller/gameController'
 import { buildBaselineForecast } from '../game/missions/forecast'
@@ -25,6 +25,8 @@ import type { Progress } from '../game/save/progress'
 import { createSiteAudio } from '../game/audio/siteAudio'
 import { createTariff } from '../simulation/economics'
 import { useInspectionStore } from '../stores/inspection'
+
+const copy = textCatalog.scene
 
 declare global {
   interface Window {
@@ -41,6 +43,7 @@ const step = computed(() => prologue[stepIndex.value])
 const dialogueReady = ref(false)
 const tariff = createTariff(level)
 const forecast = computed(() => buildBaselineForecast(level))
+const compactLayout = window.matchMedia('(max-width: 720px), (max-width: 1024px) and (orientation: portrait)')
 const chartCollapsed = ref(false)
 const interlude = ref<'entry' | 'results' | null>(null)
 const guide = ref<'tasks' | 'select' | 'adjust' | 'demand' | 'tariff' | 'start' | null>(null)
@@ -49,8 +52,9 @@ let practiceRatio: number | undefined
 const shiftNotice = shallowRef<{ id: 'opening' | 'closing'; minute: number } | null>(null)
 const dispatchReview = shallowRef<DispatchReview | null>(null)
 const missionsCollapsed = ref(false)
-const markersForScreen = computed(() => screen.value === 'intro' ? sceneMarkers
-  : Object.fromEntries(Object.entries(sceneMarkers).filter(([id]) => id !== 'boundary' && id !== 'pcc')))
+const markersForScreen = computed(() => Object.fromEntries(Object.entries(textCatalog.markers).filter(([id]) =>
+  site.devices[id] && (screen.value === 'intro' || (id !== 'boundary' && id !== 'pcc')),
+)))
 const storage = {
   getItem: (key: string) => window.localStorage.getItem(key),
   setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
@@ -145,7 +149,6 @@ function command(action: Parameters<typeof controller.dispatch>[0]) {
 
 function showGuide(step: NonNullable<typeof guide.value>) {
   if (step === 'tasks') missionsCollapsed.value = false
-  if (step === 'demand') chartCollapsed.value = false
   guide.value = step
   nextTick(() => {
     const target = step === 'start' ? '.play-button'
@@ -265,7 +268,7 @@ function markerPower(id: string) {
 }
 
 function markerName(id: string, label: string) {
-  return site.devices[id].kind === 'flexLoad' ? '產線 ' + id : id === 'base' ? site.devices[id].name : label
+  return site.devices[id].kind === 'flexLoad' ? copy.linePrefix + id : id === 'base' ? site.devices[id].name : label
 }
 
 function adjust(id: string, ratio: number) {
@@ -274,6 +277,7 @@ function adjust(id: string, ratio: number) {
 }
 
 function enterLevel() {
+  chartCollapsed.value = compactLayout.matches
   leavePractice()
   guide.value = null
   screen.value = 'play'
@@ -427,11 +431,11 @@ onUnmounted(() => {
     <LevelHeader :level="level" :snapshot="snapshot" :screen="screen"
       :starting="interlude === 'entry' || (guide !== null && guide !== 'start')"
       :guide-start="guide === 'start'" @command="command" @menu="showMenu" />
-    <section class="stage" aria-label="食品加工廠案場"
-      :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play' }" :data-guide="guide">
-      <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" aria-label="可平移、縮放與點選的 3D 工廠模型" />
+    <section class="stage" :aria-label="copy.sceneLabel"
+      :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play', 'has-device-detail': active }" :data-guide="guide">
+      <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" :aria-label="copy.canvasLabel" />
       <div v-if="screen === 'play' && snapshot.tariff.period && snapshot.tariff.effectiveRateNTDPerKWh !== null"
-        class="tariff-chip card" title="適用行業係數後的流動電價">
+        class="tariff-chip card" :title="copy.tariffHint">
         <span :class="'period-' + snapshot.tariff.period">{{ periodNames[snapshot.tariff.period] }}</span>
         <span>NT$ {{ formatRate(snapshot.tariff.effectiveRateNTDPerKWh) }} / kWh</span>
       </div>
@@ -443,7 +447,7 @@ onUnmounted(() => {
         >
           <component :is="screen === 'play' ? 'button' : 'span'"
             class="map-pin" :class="{
-              'is-selected': inspection.selectedId === id, 'line-pin': label.length === 1,
+              'is-selected': inspection.selectedId === id, 'line-pin': site.devices[id].kind === 'flexLoad',
               'landmark-pin': id === 'boundary' || id === 'pcc',
               'guided-control': guide === 'select' && id === 'C',
               'is-tutorial-focus': screen === 'intro' && (step.finalStatePatch.highlight.includes(id) ||
@@ -466,28 +470,28 @@ onUnmounted(() => {
       <section v-if="screen === 'play' && snapshot.phase !== 'result'" class="mission">
         <div class="mission-panel card" :class="{ 'guided-control': guide === 'tasks' }">
           <button type="button" class="text-button mission-toggle" :aria-expanded="!missionsCollapsed"
-            @click="missionsCollapsed = !missionsCollapsed">今日任務 <span aria-hidden="true">{{ missionsCollapsed ? '+' : '−' }}</span></button>
+            @click="missionsCollapsed = !missionsCollapsed">{{ copy.missionTitle }} <span aria-hidden="true">{{ missionsCollapsed ? '+' : '−' }}</span></button>
           <template v-if="!missionsCollapsed">
             <dl class="mission-goals">
-              <div><dt>最低總產量</dt><dd>{{ formatUnits(snapshot.production.totalUnits) }} <small>/ {{ formatUnits(level.objectives.minTotalUnits) }}</small></dd></div>
-              <div v-for="target in mission.targets" :key="target.id"><dt>{{ target.id }} 訂單門檻</dt>
+              <div><dt>{{ copy.minimumProduction }}</dt><dd>{{ formatUnits(snapshot.production.totalUnits) }} <small>/ {{ formatUnits(level.objectives.minTotalUnits) }}</small></dd></div>
+              <div v-for="target in mission.targets" :key="target.id"><dt>{{ target.id }} {{ copy.orderTarget }}</dt>
                 <dd>{{ formatUnits(target.actual) }} <small>/ {{ formatUnits(target.target) }}</small></dd>
               </div>
-              <div><dt>營運剩餘</dt><dd>{{ formatGameTime(mission.remainingSeconds) }}</dd></div>
+              <div><dt>{{ copy.timeRemaining }}</dt><dd>{{ formatGameTime(mission.remainingSeconds) }}</dd></div>
             </dl>
-            <p class="mission-note">達成產量後，以淨收益評分。</p>
+            <p class="mission-note">{{ copy.missionScoring }}</p>
           </template>
         </div>
-        <p class="site-event" v-if="snapshot.pauseReason === 'hidden'" role="status">已從背景分頁暫停。按繼續營運恢復。</p>
+        <p class="site-event" v-if="snapshot.pauseReason === 'hidden'" role="status">{{ copy.backgroundPaused }}</p>
         <EventsFeed :events="snapshot.events" :mission="mission" />
       </section>
 
       <div v-if="sceneError" class="scene-error card" role="status">
-        <strong>3D 場景無法顯示</strong>
-        <p>請檢查瀏覽器的圖形加速設定。仍可從工廠總覽調整產線。</p>
-        <button type="button" class="quiet-button" @click="retryScene">重新載入場景</button>
+        <strong>{{ copy.graphicsUnavailable }}</strong>
+        <p>{{ copy.graphicsHelp }}</p>
+        <button type="button" class="quiet-button" @click="retryScene">{{ copy.retryGraphics }}</button>
         <button v-if="screen === 'play' && snapshot.phase !== 'result'" type="button" class="quiet-button fallback-dispatch"
-          @click="chooseDevice('factory')">開啟工廠總覽</button>
+          @click="chooseDevice('factory')">{{ copy.openFactory }}</button>
       </div>
 
       <DeviceDetail v-if="screen === 'play' && active && inspection.selectedId && snapshot.phase !== 'result'"
@@ -503,12 +507,16 @@ onUnmounted(() => {
       <Transition name="chart-card" :css="!progress.settings.reducedMotion">
         <section
           v-if="(screen === 'play' && snapshot.phase !== 'result') || (screen === 'intro' && step.finalStatePatch.chart)"
-          class="chart-dock card" :class="{ 'is-centered': screen === 'intro' && step.finalStatePatch.chart === 'load-center' }"
-          aria-label="用電觀測"
+          class="chart-dock card" :class="{
+            'is-centered': screen === 'intro' && step.finalStatePatch.chart === 'load-center',
+            'is-collapsed': chartCollapsed && !guide,
+          }"
+          :aria-label="copy.powerChart"
         >
-          <button v-if="screen === 'play'" type="button" class="text-button chart-toggle" :aria-expanded="!chartCollapsed"
-            @click="chartCollapsed = !chartCollapsed">用電觀測 <span aria-hidden="true">{{ chartCollapsed ? '+' : '−' }}</span></button>
-          <OperationsChart v-if="!chartCollapsed || screen === 'intro'"
+          <button v-if="screen === 'play'" type="button" class="text-button chart-toggle" :aria-expanded="!chartCollapsed || guide === 'demand'"
+            :disabled="guide === 'demand'"
+            @click="chartCollapsed = !chartCollapsed">{{ copy.powerChart }} <span aria-hidden="true">{{ chartCollapsed ? '+' : '−' }}</span></button>
+          <OperationsChart v-if="!chartCollapsed || screen === 'intro' || guide === 'demand'"
             :tariff="tariff" :forecast="forecast.load" :load="loadHistory" :time="snapshot.simSec"
             :current-kw="screen === 'play' ? snapshot.gridKW : undefined"
             :show-contract="screen === 'play' || step.id === 'S11' || step.id === 'S12' || step.id === 'S13'"
@@ -521,10 +529,10 @@ onUnmounted(() => {
           :class="'shift-' + shiftNotice.id" role="status" :key="shiftNotice.id">
           <time>{{ formatGameTime(shiftNotice.minute * 60) }}</time>
           <div>
-            <strong>{{ shiftNotice.id === 'opening' ? '工廠開工' : '工廠下班' }}</strong>
+            <strong>{{ shiftNotice.id === 'opening' ? copy.opening : copy.closing }}</strong>
             <span>{{ shiftNotice.id === 'opening'
-              ? snapshot.pauseReason === 'opening' ? '時鐘已暫停，可先調度再繼續營運。' : '產線依設定開始生產。'
-              : '產線停止生產，冷藏與基礎維生仍持續供電。' }}</span>
+              ? snapshot.pauseReason === 'opening' ? copy.openingPaused : copy.openingNormal
+              : copy.closingDescription }}</span>
           </div>
         </aside>
       </Transition>
@@ -537,12 +545,13 @@ onUnmounted(() => {
           :reduced-motion="progress.settings.reducedMotion" />
       </Transition>
       <div class="camera-guide" v-if="!sceneError && screen === 'play' && snapshot.phase !== 'result'">
-        <span>拖曳平移 <b aria-hidden="true">·</b> <kbd>Ctrl</kbd> + 滾輪縮放</span>
+        <span class="mouse-camera-hint">{{ copy.dragToPan }} <b aria-hidden="true">·</b> <kbd>Ctrl</kbd> {{ copy.wheelHint }}</span>
+        <span class="touch-camera-hint">{{ copy.touchCameraHint }}</span>
         <button type="button" class="quiet-button reset-view" @click="engine?.reset()">
           <svg viewBox="0 0 22 22" width="17" height="17" aria-hidden="true">
             <path d="M8 3H3v5m11-5h5v5M3 14v5h5m11-5v5h-5" /><circle cx="11" cy="11" r="2.5" />
           </svg>
-          重設視角
+          {{ copy.resetCamera }}
         </button>
       </div>
       <PrologueDialogue v-if="screen === 'intro'" :step="step" :index="stepIndex" :total="prologue.length" :ready="dialogueReady"

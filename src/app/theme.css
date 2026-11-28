@@ -224,6 +224,11 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
   letter-spacing: 0.03em;
 }
 .camera-guide b { margin: 0 5px; }
+.touch-camera-hint { display: none; }
+@media (pointer: coarse) {
+  .camera-guide .mouse-camera-hint { display: none; }
+  .camera-guide .touch-camera-hint { display: inline; }
+}
 kbd { padding: 2px 4px; background: var(--paper); border: 1px solid var(--line); border-radius: 3px; font: inherit; font-weight: 700; }
 .quiet-button {
   display: inline-flex;
@@ -672,39 +677,88 @@ kbd { padding: 2px 4px; background: var(--paper); border: 1px solid var(--line);
   .device-detail { width: 300px; }
 }
 
-@media (max-width: 720px) {
+@media (pointer: coarse) and (orientation: landscape) and (min-width: 721px) and (max-width: 1366px) {
+  .in-operation.has-device-detail:not([data-guide="adjust"]) :is(.site-canvas, .marker-layer) {
+    width: calc(100% - 300px - 2 * var(--gutter));
+  }
+  .in-operation.has-device-detail .device-detail { width: 300px; }
+}
+
+@media (max-width: 720px), (max-width: 1024px) and (orientation: portrait) {
   :root { --gutter: 14px; --header-height: 65px; }
+  .game-shell:has(.level-header-playing) { --header-height: 106px; }
   .level-header { grid-template-columns: minmax(0, 1fr) auto; }
-  .level-header-playing { grid-template-rows: 1fr auto; padding-block: 6px; row-gap: 0; }
+  .level-header-playing { grid-template-rows: 1fr auto auto; padding-block: 7px; row-gap: 3px; }
   .level-header-playing .brand { grid-area: 1 / 1; }
   .level-header-playing .brand-mark { width: 30px; height: 30px; }
   .level-header-playing .brand span { display: none; }
   .level-header-playing .chapter { grid-area: 2 / 1; }
   .level-header:not(.level-header-playing) .level-controls { display: none; }
   .level-controls { grid-area: 1 / 2 / 3; gap: 5px; }
-  .chapter-title, .header-readings { display: none; }
+  .chapter-title { display: none; }
+  .header-readings {
+    grid-area: 3 / 1 / 4 / -1; justify-content: flex-start;
+    border-top: 1px solid var(--line); padding-top: 6px; gap: 14px;
+  }
+  .header-readings > div:first-child { padding-left: 0; border: 0; }
+  .level-controls :is(.play-button, .header-menu, select),
+  .camera-guide .reset-view, .device-detail .close-button, .dialogue-actions button { min-height: 44px; }
+  .level-controls .header-menu, .device-detail .close-button { min-width: 44px; justify-content: center; }
   .chapter-number { padding: 3px 7px; }
-  .camera-guide { bottom: 10px; }
-  .stage { --chart-width: min(310px, 72vw); --chart-bottom: 52px; }
-  .event-feed { width: min(260px, 58vw); }
+  .camera-guide { bottom: max(8px, env(safe-area-inset-bottom)); }
+  .camera-guide > span { white-space: nowrap; }
+  .stage { --chart-width: min(440px, calc(100% - 2 * var(--gutter))); --chart-bottom: 60px; min-height: 500px; }
+  .tariff-chip { top: 8px; }
+  .mission { margin-top: 55px; }
+  .event-feed { width: min(270px, 65vw); }
+  .in-operation .chart-dock.is-collapsed { width: min(145px, 40vw); }
+  .in-operation.has-device-detail .chart-dock { display: none; }
+  .device-detail {
+    inset: auto var(--gutter) calc(56px + env(safe-area-inset-bottom));
+    width: auto; max-height: 51%; padding: 11px 15px 15px;
+  }
+  .detail-heading { margin-bottom: 2px; }
+  .line-control-fields input { min-height: 34px; font-size: 16px; }
   .in-prologue :is(.site-canvas, .marker-layer) { width: 100%; height: 55%; }
   .in-prologue .chart-dock { top: auto; left: var(--gutter); bottom: 46%; width: min(330px, 82vw); transform: none; }
   .in-prologue .chart-dock.is-centered { top: 3%; left: 50%; bottom: auto; width: min(440px, 85vw); transform: translate(-50%, 0); }
   .in-prologue .scene-error { top: 26%; left: 50%; }
   .summary-columns { grid-template-columns: 1fr; }
   .summary-heading { align-items: start; }
+  .day-summary { padding: 14px; max-height: calc(100% - 22px); }
+  .profit-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summary-actions { flex-wrap: wrap; }
+  .summary-actions button { min-height: 44px; }
   .main-menu { padding: 17px; }
   .menu-shade { display: flex; padding: 20px; }
   .dialogue-card {
     top: auto; bottom: 10px; right: var(--gutter); left: var(--gutter); width: auto; transform: none;
-    grid-template-columns: 38px minmax(0, 1fr); gap: 0 8px; max-height: 44%;
+    grid-template-columns: 38px minmax(0, 1fr); gap: 0 8px; max-height: 49%;
   }
+  .dialogue-actions { flex-wrap: wrap; }
   .operations-guide { max-height: 46%; }
   [data-guide="adjust"] .operations-guide,
   [data-guide="start"] .operations-guide { top: 12px; bottom: auto; }
   [data-guide="adjust"] .device-detail { top: auto; bottom: 12px; max-height: 52%; }
   [data-guide="demand"] .operations-guide { top: 10px; bottom: auto; max-height: 54%; }
   [data-guide="demand"] .chart-dock { bottom: 12px; }
+}
+
+@media (max-width: 480px) {
+  .game-shell:has(.level-header-playing) { --header-height: 138px; }
+  .level-header-playing {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-rows: auto auto auto;
+    column-gap: 8px;
+  }
+  .level-header-playing .level-controls { display: contents; }
+  .level-header-playing .level-time { grid-area: 1 / 2 / 2 / 4; }
+  .level-header-playing .header-menu { grid-area: 1 / 4; }
+  .level-header-playing .speed-control { grid-area: 2 / 2; }
+  .level-header-playing :is(.play-button, .operation-complete) { grid-area: 2 / 3 / 3 / 5; }
+  .speed-control select { width: 59px; padding-inline: 4px; }
+  .camera-guide .mouse-camera-hint { display: none; }
+  .camera-guide .touch-camera-hint { display: inline; }
 }
 
 @media (max-width: 390px) {

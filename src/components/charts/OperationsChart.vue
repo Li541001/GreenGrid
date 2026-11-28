@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import textCatalog from '../../content/text/zh-TW/common.json'
 import { computed, ref } from 'vue'
 import { formatGameTime, formatPower, formatRate, periodNames } from '../../app/format'
 import type { Tariff } from '../../simulation/economics'
 import type { LoadSample } from '../../simulation/types'
+
+const copy = textCatalog.chart
 
 const props = withDefaults(defineProps<{
   tariff: Tariff
@@ -71,20 +74,20 @@ function inspectKeyboard(event: KeyboardEvent) {
 <template>
   <div class="operations-chart">
     <div class="chart-heading">
-      <span>全天瞬時購電</span>
+      <span>{{ copy.title }}</span>
       <div class="chart-reading" :class="{ 'is-inspecting': inspected !== null }">
         <time>{{ formatGameTime(second) }}</time>
-        <span>實際 <strong data-testid="readout-actual">{{ measured === undefined ? '—' : formatPower(measured) + ' kW' }}</strong></span>
-        <span>預測 <strong>{{ estimate === undefined ? '—' : formatPower(estimate) + ' kW' }}</strong></span>
+        <span>{{ copy.actual }} <strong data-testid="readout-actual">{{ measured === undefined ? '—' : formatPower(measured) + ' kW' }}</strong></span>
+        <span>{{ copy.forecast }} <strong>{{ estimate === undefined ? '—' : formatPower(estimate) + ' kW' }}</strong></span>
       </div>
     </div>
     <svg
       viewBox="0 0 340 124" role="img" tabindex="0"
-      aria-label="瞬時購電全天曲線，時間軸 00 到 24 時。可用左右方向鍵查詢。"
+      :aria-label="copy.accessibleChart"
       @pointermove="inspectPointer" @pointerleave="inspected = null"
       @keydown="inspectKeyboard" @blur="inspected = null"
     >
-      <title>瞬時購電（kW）</title>
+      <title>{{ copy.powerAxis }}</title>
       <rect :x="x0" :y="y0" :width="width" :height="height" class="chart-plot" />
       <rect v-for="slot in tariff.schedule" :key="slot.startSec" :x="x(slot.startSec)" :y="y0"
         :width="x(slot.endSec) - x(slot.startSec)" :height="height" class="chart-rate-band"
@@ -112,18 +115,18 @@ function inspectKeyboard(event: KeyboardEvent) {
       <g v-if="highlightContract" class="chart-contract-tag" :transform="'translate('+(x0 + width - 3)+','+(contractY - 4)+')'">
         <g>
           <rect x="-96" y="-16" width="96" height="16" rx="4" />
-          <text x="-48" y="-5" text-anchor="middle">契約容量 {{ tariff.contractKW }} kW</text>
+          <text x="-48" y="-5" text-anchor="middle">{{ copy.contract }} {{ tariff.contractKW }} kW</text>
         </g>
       </g>
       <path v-if="inspected !== null" :d="'M'+x(inspected)+','+y0+'v'+height" class="chart-cursor" />
     </svg>
-    <div class="chart-legend" aria-label="瞬時購電圖例">
-      <span><i class="legend-forecast"></i>基準預測</span>
-      <span><i class="legend-actual"></i>實際購電</span>
-      <span v-if="showContract !== false"><i class="legend-contract"></i>契約容量 {{ tariff.contractKW }} kW</span>
-      <span><i class="legend-now"></i>目前時間</span>
+    <div class="chart-legend" :aria-label="copy.legend">
+      <span><i class="legend-forecast"></i>{{ copy.baseline }}</span>
+      <span><i class="legend-actual"></i>{{ copy.actualImport }}</span>
+      <span v-if="showContract !== false"><i class="legend-contract"></i>{{ copy.contract }} {{ tariff.contractKW }} kW</span>
+      <span><i class="legend-now"></i>{{ copy.currentTime }}</span>
     </div>
-    <div class="chart-legend chart-rates" aria-label="電價時段背景圖例">
+    <div class="chart-legend chart-rates" :aria-label="copy.tariffLegend">
       <span v-for="period in bands" :key="period">
         <i :class="'chart-band-' + period"></i>{{ periodNames[period] }}
         <strong>{{ formatRate(tariff.effectiveRate(period)) }}</strong>
