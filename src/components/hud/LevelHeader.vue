@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatGameTime, formatMoney, formatPower, formatRate, periodNames } from '../../app/format'
+import { formatGameTime, formatMoney, formatPower } from '../../app/format'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { Command, GameSnapshot } from '../../game/controller/gameController'
 
@@ -9,6 +9,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ command: [command: Command]; menu: [] }>()
 const interactive = computed(() => props.screen === 'play')
+const brandMarkUrl = import.meta.env.BASE_URL + 'favicon.svg'
 const speeds = computed(() => props.level.clock.speeds.filter((speed) => speed > 0))
 const toggleLabel = computed(() => props.snapshot.phase === 'running' ? '暫停'
   : props.snapshot.simSec === 0 ? '開始營運' : '繼續營運')
@@ -23,10 +24,7 @@ function selectSpeed(event: Event) {
 <template>
   <header class="level-header" :class="{ 'level-header-playing': interactive }">
     <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
-        <rect width="40" height="40" rx="12" fill="currentColor" />
-        <path d="M23 7 11 23h9l-3 10 12-16h-9z" fill="#f3da94" />
-      </svg>
+      <img class="brand-mark" :src="brandMarkUrl" alt="" />
       <div><strong>GreenGrid</strong><span>微電網指揮官</span></div>
     </div>
     <div v-if="screen !== 'menu'" class="chapter">
@@ -80,8 +78,4 @@ function selectSpeed(event: Event) {
       </button>
     </div>
   </header>
-  <div v-if="interactive && snapshot.tariff.period && snapshot.tariff.effectiveRateNTDPerKWh !== null" class="tariff-chip card" title="適用行業係數後的流動電價">
-    <span :class="'period-' + snapshot.tariff.period">{{ periodNames[snapshot.tariff.period] }}</span>
-    <span>NT$ {{ formatRate(snapshot.tariff.effectiveRateNTDPerKWh) }} / kWh</span>
-  </div>
 </template>

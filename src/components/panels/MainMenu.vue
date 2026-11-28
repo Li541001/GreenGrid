@@ -13,13 +13,14 @@ defineEmits<{
 }>()
 
 const tab = ref<'home' | 'levels' | 'settings'>('home')
+const brandMarkUrl = import.meta.env.BASE_URL + 'favicon.svg'
 </script>
 
 <template>
   <div class="menu-shade">
     <section class="main-menu card" aria-labelledby="menu-title">
       <div class="menu-heading">
-        <span class="menu-icon" aria-hidden="true">ϟ</span>
+        <img class="menu-icon" :src="brandMarkUrl" alt="" />
         <div>
           <p class="eyebrow">GREENGRID</p>
           <h1 id="menu-title">微電網指揮官</h1>

@@ -6,7 +6,6 @@ const saveSchema = z.object({
   levelConfigVersion: z.string(),
   tariffVersion: z.string(),
   introSeen: z.boolean(),
-  operationsGuideSeen: z.boolean().default(false),
   settings: z.object({ volume: z.number().min(0).max(1), reducedMotion: z.boolean() }),
   best: z.object({ score: z.number().min(0).max(100), profit: z.number() }).nullable(),
   unlocked: z.boolean(),
@@ -18,7 +17,7 @@ export const saveKey = 'greengrid-progress'
 export function defaultProgress(level: LevelConfig): Progress {
   return {
     schemaVersion: 1, levelConfigVersion: level.levelConfigVersion, tariffVersion: level.tariff.id,
-    settings: { volume: 0.45, reducedMotion: false }, introSeen: false, operationsGuideSeen: false, best: null, unlocked: false,
+    settings: { volume: 0.45, reducedMotion: false }, introSeen: false, best: null, unlocked: false,
   }
 }
 

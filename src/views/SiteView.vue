@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { formatGameTime, formatPower, formatUnits } from '../app/format'
+import { formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
 import OperationsChart from '../components/charts/OperationsChart.vue'
 import OperationsGuide from '../components/dialogue/OperationsGuide.vue'
 import PrologueDialogue from '../components/dialogue/PrologueDialogue.vue'
@@ -165,7 +165,7 @@ function leavePractice() {
 
 function advanceGuide() {
   if (guide.value === 'tasks') {
-    showGuide(progress.value.operationsGuideSeen ? 'start' : 'select')
+    showGuide('select')
   } else if (guide.value === 'adjust' && practiceAdjusted.value) {
     leavePractice()
     showGuide('demand')
@@ -179,10 +179,6 @@ function advanceGuide() {
 function finishGuide() {
   leavePractice()
   guide.value = null
-  if (!progress.value.operationsGuideSeen) {
-    progress.value.operationsGuideSeen = true
-    persist()
-  }
 }
 
 function skipGuide() {
@@ -434,6 +430,11 @@ onUnmounted(() => {
     <section class="stage" aria-label="食品加工廠案場"
       :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play' }" :data-guide="guide">
       <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" aria-label="可平移、縮放與點選的 3D 工廠模型" />
+      <div v-if="screen === 'play' && snapshot.tariff.period && snapshot.tariff.effectiveRateNTDPerKWh !== null"
+        class="tariff-chip card" title="適用行業係數後的流動電價">
+        <span :class="'period-' + snapshot.tariff.period">{{ periodNames[snapshot.tariff.period] }}</span>
+        <span>NT$ {{ formatRate(snapshot.tariff.effectiveRateNTDPerKWh) }} / kWh</span>
+      </div>
       <div v-show="!sceneError && screen !== 'menu' && snapshot.phase !== 'result'" class="marker-layer">
         <div
           v-for="(label, id) in markersForScreen" :key="id"
@@ -528,7 +529,7 @@ onUnmounted(() => {
         </aside>
       </Transition>
       <div v-if="guide" class="guide-shade" aria-hidden="true"></div>
-      <OperationsGuide v-if="guide" :step="guide" :returning="progress.operationsGuideSeen"
+      <OperationsGuide v-if="guide" :step="guide"
         :adjusted="practiceAdjusted" :level="level" :tariff="tariff"
         @next="advanceGuide" @select="chooseDevice('C')" @skip="skipGuide" />
       <Transition name="interlude">
@@ -536,7 +537,6 @@ onUnmounted(() => {
           :reduced-motion="progress.settings.reducedMotion" />
       </Transition>
       <div class="camera-guide" v-if="!sceneError && screen === 'play' && snapshot.phase !== 'result'">
-        <span class="flow-legend"><i aria-hidden="true"></i> 電力流向</span>
         <span>拖曳平移 <b aria-hidden="true">·</b> <kbd>Ctrl</kbd> + 滾輪縮放</span>
         <button type="button" class="quiet-button reset-view" @click="engine?.reset()">
           <svg viewBox="0 0 22 22" width="17" height="17" aria-hidden="true">
