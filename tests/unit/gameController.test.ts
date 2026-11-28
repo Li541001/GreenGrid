@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest'
+import { loadLevel01 } from '../../src/content/levels/level01'
+import { createGameController } from '../../src/game/controller/gameController'
+import type { GameSnapshot } from '../../src/game/controller/gameController'
+
+type GameController = ReturnType<typeof createGameController>
+
+function playFrames(game: GameController, realSeconds: number) {
+  const frameSeconds = 0.25
+  for (let elapsed = 0; elapsed < realSeconds; elapsed += frameSeconds) {
+    game.advance(Math.min(frameSeconds, realSeconds - elapsed))
+  }
+}
+
+describe('game clock, dispatch and events', () => {
+  it('pauses exactly at opening, publishes the actual powered state, and clears backlog', () => {
+    const level = loadLevel01()
+    const game = createGameController(level)
+    const seen: GameSnapshot[] = []
+    const unsubscribe = game.subscribe((snapshot) => seen.push(snapshot))
+    expect(seen[0]).toMatchObject({ simSec: 0, gridKW: 40, phase: 'paused', speed: 0 })
+
+    expect(game.dispatch({ type: 'SET_LINE_RATIO', id: 'A', ratio: 0.12345 })).toBe(true)
+    expect(game.dispatch({ type: 'RESUME' })).toBe(true)
+    game.advance(360)
+    expect(game.getSnapshot()).toMatchObject({ simSec: 28_800, phase: 'paused', pauseReason: 'opening' })
+    expect(game.getSnapshot().devices.A.actualRatio).toBe(0.12345)
+    expect(game.getSnapshot().devices.A.actualKW).toBeCloseTo(4.938)
+    expect(game.getSnapshot().production.produced.A).toBe(0)
+    expect(game.getSnapshot().processedEventIds).toEqual(['start', 'openingSoon', 'opening'])
+    expect(seen.find((snapshot) => snapshot.processedEventIds.includes('opening'))?.simSec).toBe(28_800)
+
+    expect(game.dispatch({ type: 'RESUME' })).toBe(true)
+    game.advance(1 / level.clock.baseGameSecondsPerRealSecond)
+    expect(game.getSnapshot().simSec).toBe(28_801)
+    expect(game.getSnapshot().production.produced.A).toBeCloseTo(100 * 0.12345 / 3600)
+    expect(game.getLoadHistory().at(-1)?.gridKW).toBeCloseTo(124.938)
+
+    const updateCount = seen.length
+    unsubscribe()
+    game.dispatch({ type: 'PAUSE' })
+    expect(seen).toHaveLength(updateCount)
+  })
+
+  it('rejects invalid actions, keeps the last command at a second, and stops while paused or hidden', () => {
+    const game = createGameController(loadLevel01())
+    for (const ratio of [-0.1, 1.1, NaN, Infinity]) {
+      expect(game.dispatch({ type: 'SET_LINE_RATIO', id: 'B', ratio })).toBe(false)
+    }
+    expect(game.dispatch({ type: 'SET_LINE_RATIO', id: 'cold', ratio: 0 })).toBe(false)
+    expect(game.dispatch({ type: 'SET_LINE_RATIO', id: 'missing', ratio: 0 })).toBe(false)
+    expect(game.dispatch({ type: 'SET_SPEED', ratio: 2 })).toBe(false)
+    expect(game.getReplay()).toEqual([])
+
+    game.dispatch({ type: 'SET_LINE_RATIO', id: 'B', ratio: 0.7 })
+    game.dispatch({ type: 'SET_LINE_RATIO', id: 'B', ratio: 0.456789 })
+    game.dispatch({ type: 'SET_SPEED', ratio: 0.75 })
+    expect(game.getReplay().slice(0, 2)).toEqual([
+      { simSec: 0, sequence: 0, payload: { type: 'SET_LINE_RATIO', id: 'B', ratio: 0.7 } },
+      { simSec: 0, sequence: 1, payload: { type: 'SET_LINE_RATIO', id: 'B', ratio: 0.456789 } },
+    ])
+    expect(game.getSnapshot()).toMatchObject({ selectedSpeed: 0.75, speed: 0, phase: 'paused' })
+    expect(game.getSnapshot().devices.B).toMatchObject({ commandRatio: 0.456789, actualKW: 0 })
+
+    game.dispatch({ type: 'RESUME' })
+    game.advance(1.005)
+    game.pauseForHidden()
+    const hidden = game.getSnapshot()
+    expect(hidden).toMatchObject({ simSec: 72, phase: 'paused', pauseReason: 'hidden' })
+    game.advance(3600)
+    expect(game.getSnapshot()).toEqual(hidden)
+
+    game.dispatch({ type: 'RESUME' })
+    game.advance(1 / 144)
+    expect(game.getSnapshot().simSec).toBe(72)
+    game.advance(1 / 144)
+    expect(game.getSnapshot().simSec).toBe(73)
+    game.dispatch({ type: 'SET_SPEED', ratio: 0 })
+    const paused = game.getSnapshot()
+    game.advance(1)
+    expect(game.getSnapshot()).toEqual(paused)
+    expect(paused).toMatchObject({ simSec: 73, phase: 'paused', pauseReason: 'manual', selectedSpeed: 0.75 })
+  })
+
+  it('settles 24:00 once with the proper real duration and identical replay metrics at every speed', () => {
+    const level = loadLevel01()
+    const runs = [[0.75, 1200], [1, 900], [1.5, 600], [1.875, 480], [3, 300]]
+    const results = runs.map(([speed, duration]) => {
+      const game = createGameController(level, { pauseAtOpening: false })
+      game.dispatch({ type: 'SET_SPEED', ratio: speed })
+      game.dispatch({ type: 'RESUME' })
+
+      const secondsUntilOpen = duration / 3
+      playFrames(game, secondsUntilOpen)
+      expect(game.getSnapshot().simSec).toBe(28_800)
+      expect(game.dispatch({ type: 'SET_LINE_RATIO', id: 'C', ratio: 0.75 })).toBe(true)
+      expect(game.getReplay().at(-1)?.simSec).toBe(28_800)
+
+      playFrames(game, duration - secondsUntilOpen - 0.25)
+      expect(game.getSnapshot().phase).toBe('running')
+      expect(game.getSnapshot().simSec).toBe(86_400 - 0.25 * speed * 96)
+      game.advance(0.25)
+      const result = game.getSnapshot()
+      expect(result).toMatchObject({ simSec: 86_400, phase: 'result', speed: 0 })
+      expect(result.events).toEqual(level.events)
+      expect(result.processedEventIds).toEqual(level.events.map(({ id }) => id))
+      expect(result.demand.completedWindows).toBe(96)
+      expect(game.getLoadHistory()).toHaveLength(1440)
+      expect(game.getLoadHistory().at(-1)?.simSec).toBe(86_340)
+
+      game.advance(3600)
+      expect(game.dispatch({ type: 'SET_LINE_RATIO', id: 'C', ratio: 0 })).toBe(false)
+      expect(game.getSnapshot()).toEqual(result)
+      return { billing: result.billing, production: result.production, demand: result.demand }
+    })
+    for (const result of results.slice(1)) expect(result).toEqual(results[0])
+  })
+
+  it('retries a fresh day without replaying the first-play opening pause', () => {
+    const level = loadLevel01()
+    const game = createGameController(level)
+    game.dispatch({ type: 'RESUME' })
+    game.advance(310)
+    expect(game.getSnapshot().pauseReason).toBe('opening')
+
+    expect(game.dispatch({ type: 'RETRY' })).toBe(true)
+    expect(game.getSnapshot()).toMatchObject({ phase: 'paused', simSec: 0, pauseReason: null, events: [] })
+    expect(game.getReplay()).toEqual([])
+    expect(game.getLoadHistory()).toEqual([])
+
+    game.dispatch({ type: 'RESUME' })
+    game.advance(310)
+    expect(game.getSnapshot()).toMatchObject({ phase: 'running', simSec: 29_760 })
+    expect(game.getSnapshot().processedEventIds).toEqual(['start', 'openingSoon', 'opening'])
+  })
+})

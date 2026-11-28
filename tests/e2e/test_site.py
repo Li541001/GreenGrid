@@ -1,0 +1,383 @@
+import os
+import json
+from pathlib import Path
+import socket
+import subprocess
+import time
+import unittest
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[2]
+LAUNCH_FLAGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+
+
+class SiteTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.url = cls.start_server(cls.addClassCleanup)
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        cls.browser = playwright.chromium.launch(args=LAUNCH_FLAGS)
+        cls.test_url = cls.start_server(cls.addClassCleanup, dev=True)
+
+    @classmethod
+    def start_server(cls, add_cleanup, dev=False):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        url = f"http://127.0.0.1:{port}/"
+        command = ["node", "node_modules/vite/bin/vite.js"]
+        command += ["--mode", "test"] if dev else ["preview"]
+        server = subprocess.Popen(
+            command + ["--host", "127.0.0.1", "--port", str(port), "--strictPort"],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+        )
+        add_cleanup(cls.close_server, server)
+        for _ in range(100):
+            if server.poll() is not None:
+                raise RuntimeError("Vite exited. Run npm run build before E2E.")
+            try:
+                with urlopen(url, timeout=0.5):
+                    return url
+            except OSError:
+                time.sleep(0.15)
+        raise RuntimeError("Vite did not start.")
+
+    @staticmethod
+    def close_server(server):
+        server.terminate()
+        server.wait(timeout=5)
+
+    def open_site(self, width=1440, height=900, enable_webgl=True, url=None,
+                  reduced_motion="reduce", enter=True, missing_glb=False):
+        page = self.browser.new_page(viewport={"width": width, "height": height}, reduced_motion=reduced_motion)
+        self.addCleanup(page.close)
+        render_errors = []
+        page.on("pageerror", lambda error: render_errors.append(str(error)))
+        page.on("console", lambda message: render_errors.append(message.text)
+                if "THREE.WebGLProgram: Shader Error" in message.text else None)
+        self.addCleanup(lambda: self.assertEqual(render_errors, []))
+        if missing_glb:
+            page.route("**/assets/models/meter.glb", lambda route: route.abort())
+        if not enable_webgl:
+            page.add_init_script("""
+                const getContext = HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+                    return type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl'
+                        ? null : getContext.call(this, type, ...args);
+                };
+            """)
+        page.goto(url or self.url)
+        if enter:
+            page.get_by_role("button", name="開始遊戲").click()
+            page.get_by_role("button", name="略過序章").click()
+            page.get_by_role("button", name="略過操作教學").click()
+        if enable_webgl and enter:
+            expect(page.locator('[data-marker="A"]')).to_be_visible(timeout=12000)
+        return page
+
+    def test_desktop_layout_and_device_details(self):
+        for width, height in [(1024, 768), (1440, 900), (1920, 1080)]:
+            with self.subTest(viewport=(width, height)):
+                page = self.open_site(width, height)
+                expect(page.get_by_role("heading", name="新店食品加工廠")).to_have_count(0)
+                expect(page.get_by_text("2024/06/03")).to_be_visible()
+                chart = page.get_by_role("region", name="用電觀測")
+                expect(chart.get_by_text("全天瞬時購電")).to_be_in_viewport()
+                expect(chart.get_by_text("實際購電", exact=True)).to_be_visible()
+                expect(chart.get_by_label("電價時段背景圖例").get_by_text("尖峰", exact=False)).to_have_count(2)
+                self.assertGreater(chart.locator("rect.chart-rate-band").count(), 2)
+                expect(chart.locator('input[type="range"]')).to_have_count(0)
+                expect(page.get_by_role("navigation", name="設備索引")).to_have_count(0)
+                expect(page.locator('[data-marker="boundary"], [data-marker="pcc"]')).to_have_count(0)
+                if width == 1440 and os.environ.get("GREENGRID_QA_SCREENSHOT"):
+                    page.screenshot(path=os.environ["GREENGRID_QA_SCREENSHOT"])
+                page.get_by_role("button", name="產線 C", exact=True).click()
+                panel = page.get_by_role("complementary")
+                expect(panel.get_by_role("heading", name="可延後訂單產線 C")).to_be_visible()
+                expect(panel.locator(".device-facts").get_by_text("40 kW", exact=True)).to_be_visible()
+                expect(panel.get_by_text("08:00–18:00")).to_be_visible()
+                order = panel.locator(".device-facts > div").filter(has=page.get_by_text("訂單總量", exact=True))
+                expect(order.get_by_text("600 單位", exact=True)).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(panel).to_have_count(0)
+
+    def test_raycast_drag_ctrl_zoom_and_reset(self):
+        page = self.open_site()
+        pin = page.locator('[data-marker="cold"]').bounding_box()
+        self.assertIsNotNone(pin)
+        page.mouse.click(pin["x"] + pin["width"] / 2, pin["y"] + pin["height"] + 35)
+
+        panel = page.get_by_role("complementary")
+        expect(panel.get_by_role("heading", name="冷凍冷藏系統")).to_be_visible()
+        expect(panel.get_by_text("45 kW", exact=True)).to_be_visible()
+
+        marker_a = page.locator('[data-marker="A"]')
+        marker_c = page.locator('[data-marker="C"]')
+        start = marker_a.bounding_box()["x"]
+        initial_distance = marker_c.bounding_box()["x"] - start
+        page.mouse.move(596, 443)
+        page.mouse.down()
+        page.mouse.move(664, 418, steps=4)
+        page.mouse.up()
+        page.wait_for_function("(x) => document.querySelector('[data-marker=A]').getBoundingClientRect().x > x + 40", arg=start)
+        expect(panel).to_be_visible()
+
+        page.mouse.wheel(0, -240)
+        ordinary_distance = marker_c.bounding_box()["x"] - marker_a.bounding_box()["x"]
+        self.assertAlmostEqual(ordinary_distance, initial_distance, delta=1)
+        page.keyboard.down("Control")
+        page.mouse.wheel(0, -240)
+        page.keyboard.up("Control")
+        page.wait_for_function("""(distance) => {
+          const x = (id) => document.querySelector('[data-marker=' + id + ']').getBoundingClientRect().x;
+          return x('C') - x('A') > distance * 1.20;
+        }""", arg=initial_distance)
+
+        page.get_by_role("button", name="重設視角").click()
+        page.wait_for_function("(x) => Math.abs(document.querySelector('[data-marker=A]').getBoundingClientRect().x - x) < 1", arg=start)
+        page.mouse.click(36, 540)
+        expect(panel).to_have_count(0)
+
+        page.get_by_role("button", name="計費電表", exact=True).click()
+        expect(panel.get_by_role("heading", name="高壓計費電表")).to_be_visible()
+        panel.get_by_role("button", name="關閉設備詳情").click()
+        expect(panel).to_have_count(0)
+
+    def test_can_dispatch_without_webgl(self):
+        page = self.open_site(enable_webgl=False)
+        expect(page.get_by_text("3D 場景無法顯示", exact=True)).to_be_visible()
+        page.get_by_role("button", name="重新載入場景").click()
+        expect(page.get_by_text("3D 場景無法顯示", exact=True)).to_be_visible()
+        page.get_by_role("button", name="開啟工廠總覽", exact=True).click()
+        expect(page.get_by_role("heading", name="新店食品加工廠")).to_be_visible()
+        expect(page.get_by_role("spinbutton", name="產線 C 功率百分比")).to_be_visible()
+
+    def test_production_clock_starts_and_pauses(self):
+        page = self.open_site(reduced_motion="reduce")
+        clock = page.get_by_test_id("game-clock")
+        self.assertEqual(page.evaluate("typeof window.__greenGridTestClock"), "undefined")
+        page.get_by_label("模擬倍速").select_option("3")
+        page.get_by_role("button", name="開始營運").click()
+        expect(clock).not_to_have_text("00:00:00")
+        page.get_by_role("button", name="暫停", exact=True).click()
+        expect(page.get_by_role("button", name="繼續營運")).to_be_visible()
+        timestamp = clock.inner_text()
+        page.wait_for_timeout(250)
+        expect(clock).to_have_text(timestamp)
+
+    def test_day_budget_line_command_and_retry(self):
+        page = self.open_site(url=self.test_url)
+        clock = page.get_by_test_id("game-clock")
+        expect(page.get_by_test_id("grid-power")).to_have_text("40 / 120 kW")
+        page.get_by_role("button", name="開始營運").click()
+        page.evaluate("window.__greenGridTestClock(310)")
+        expect(clock).to_have_text("08:00:00")
+        expect(page.get_by_role("button", name="繼續營運")).to_be_visible()
+        expect(page.get_by_test_id("grid-power")).to_have_text("160 / 120 kW")
+        expect(page.get_by_test_id("grid-power").locator(".over-contract")).to_have_text("160")
+        expect(page.locator(".shift-opening")).to_contain_text("工廠開工")
+        page.get_by_role("button", name="產線 A", exact=True).click()
+        setpoint = page.get_by_role("spinbutton", name="產線 A 功率百分比")
+        setpoint.fill("12.345")
+        setpoint.press("Tab")
+        expect(page.get_by_test_id("power-A")).to_have_text("4.938 kW")
+        expect(page.locator('[data-marker="A"]')).to_have_text("A4.938 kW")
+        expect(page.get_by_test_id("grid-power")).to_have_text("124.938 / 120 kW")
+        setpoint.fill("100")
+        setpoint.press("Tab")
+        expect(page.get_by_test_id("power-A")).to_have_text("40 kW")
+        page.get_by_role("button", name="關閉設備詳情").click()
+        page.get_by_role("button", name="繼續營運").click()
+        page.get_by_role("button", name="暫停", exact=True).focus()
+        for _ in range(3):
+            page.evaluate("window.__greenGridTestClock(0.625)")
+            expect(page.get_by_test_id("readout-actual")).to_have_text("160 kW")
+        page.evaluate("window.__greenGridTestClock(110.625)")
+        expect(clock).to_have_text("11:00:00")
+        expect(page.get_by_test_id("grid-power")).to_have_text("175 / 120 kW")
+        expect(page.locator('[data-marker="cold"]')).to_have_text("冷凍冷藏45 kW")
+        page.evaluate("window.__greenGridTestClock(262.5)")
+        expect(clock).to_have_text("18:00:00")
+        expect(page.locator(".shift-closing")).to_contain_text("工廠下班")
+        interlude = page.evaluate("""async () => {
+            window.__greenGridTestClock(500)
+            await Promise.resolve()
+            return document.querySelector('.interlude-results')?.textContent
+        }""")
+        self.assertIn("結算分析", interlude)
+        expect(clock).to_have_text("24:00:00")
+        expect(page.get_by_role("heading", name="今日營運結束")).to_be_visible()
+        expect(page.get_by_test_id("final-profit")).to_have_text("NT$ 1,076.92")
+        expect(page.get_by_text("已達成生產門檻", exact=True)).to_be_visible()
+        expect(page.get_by_test_id("result-score")).to_have_text("D 級 · 0 分")
+        expect(page.get_by_role("list", name="已發生事件，新到舊")).to_have_count(0)
+        expect(page.get_by_role("region", name="本次調度分析")).to_be_visible()
+        expect(page.get_by_role("heading", name="公布本關最優解")).to_be_visible()
+        page.get_by_role("button", name="重新開始", exact=True).click()
+        expect(clock).to_have_text("00:00:00")
+        expect(page.get_by_test_id("grid-power")).to_have_text("40 / 120 kW")
+        expect(page.get_by_test_id("grid-power").locator(".over-contract")).to_have_count(0)
+
+    def test_walks_all_prologue_steps_then_replays_and_skips(self):
+        page = self.open_site(enter=False, reduced_motion="no-preference")
+        expect(page.locator(".chapter")).to_have_count(0)
+        page.get_by_role("button", name="開始遊戲").click()
+        expect(page.locator(".chapter-number")).to_have_text("序章")
+        expect(page.get_by_text("序章 1 / 16")).to_be_visible()
+        expect(page.locator('[data-marker="grid"]')).to_be_hidden()
+        for index in range(1, 17):
+            expect(page.get_by_text(f"序章 {index} / 16")).to_be_visible()
+            expect(page.get_by_test_id("game-clock")).to_have_text("00:00:00")
+            if index == 2:
+                expect(page.locator(".chart-dock.is-centered")).to_be_visible()
+                page.locator(".chart-dock").evaluate("el => { el.dataset.transitionTest = 'same-card'; }")
+            if index == 3:
+                expect(page.locator(".chart-dock:not(.is-centered)")).to_have_attribute("data-transition-test", "same-card")
+                expect(page.get_by_role("heading", name="冷凍冷藏｜全天固定負載")).to_be_visible()
+                expect(page.locator('[data-marker="cold"]')).to_have_class("map-pin is-tutorial-focus")
+                scene = page.locator("canvas.site-canvas").bounding_box()
+                dialogue = page.locator(".dialogue-card").bounding_box()
+                self.assertLessEqual(scene["x"] + scene["width"], dialogue["x"] + 1)
+            if index == 4:
+                expect(page.get_by_role("heading", name="基礎維生｜夜間也需要供電")).to_be_visible()
+            if index == 5:
+                expect(page.get_by_role("heading", name="產線 A、B｜即時生產")).to_be_visible()
+            if index == 6:
+                expect(page.get_by_role("heading", name="產線 C｜可移轉的訂單")).to_be_visible()
+            if index == 9:
+                expect(page.locator('[data-marker="boundary"]')).to_be_visible()
+                page.get_by_role("button", name="上一步").click()
+                expect(page.get_by_text("序章 8 / 16")).to_be_visible()
+                page.get_by_role("button", name="繼續", exact=False).click()
+                expect(page.get_by_text("序章 9 / 16")).to_be_visible()
+            if index == 12:
+                expect(page.locator('[data-marker="pcc"]')).to_be_visible()
+            if index == 13:
+                expect(page.locator(".lesson-timeline")).to_be_visible()
+                expect(page.locator(".dialogue-card a")).to_have_count(0)
+            if index == 14:
+                expect(page.locator(".chart-dock .contract-reveal")).to_have_count(1)
+                expect(page.locator(".chart-contract-tag")).to_contain_text("契約容量 120 kW")
+            page.get_by_role("button", name="進入第一關" if index == 16 else "繼續").click()
+        expect(page.locator(".interlude-entry")).to_contain_text("第一關")
+        expect(page.get_by_role("button", name="開始營運")).to_be_disabled()
+        expect(page.locator(".chapter-number")).to_have_text("第一關")
+        guide = page.get_by_role("region", name="先確認今日任務")
+        expect(guide).to_be_visible()
+        guide.get_by_role("button", name="繼續").click()
+        page.get_by_role("button", name="產線 C", exact=True).click()
+        percent = page.get_by_role("spinbutton", name="產線 C 功率百分比")
+        expect(percent).to_be_focused()
+        percent.press("Control+a")
+        percent.press_sequentially("62.5")
+        percent.press("Enter")
+        expect(percent).to_have_value("62.5")
+        expect(page.get_by_role("status").filter(has_text="已完成調整")).to_be_visible()
+        page.locator(".operations-guide").get_by_role("button", name="繼續").click()
+        expect(page.locator(".operations-guide .demand-plot")).to_be_visible()
+        page.locator(".operations-guide").get_by_role("button", name="繼續").click()
+        expect(page.locator(".operations-guide .lesson-savings")).to_be_visible()
+        page.locator(".operations-guide").get_by_role("button", name="繼續").click()
+        start = page.get_by_role("button", name="開始營運")
+        expect(start).to_be_focused()
+        expect(page.get_by_test_id("game-clock")).to_have_text("00:00:00")
+        start.press("Enter")
+        expect(page.locator(".operations-guide")).to_have_count(0)
+        page.get_by_role("button", name="產線 C", exact=True).click()
+        expect(percent).to_have_value("100")
+        expect(page.locator('[data-marker="A"]')).to_be_visible()
+        expect(page.locator('[data-marker="boundary"], [data-marker="pcc"]')).to_have_count(0)
+        page.get_by_role("button", name="返回主選單").click()
+        page.get_by_role("button", name="重看序章").click()
+        page.get_by_role("button", name="略過序章").click()
+        expect(page.get_by_test_id("game-clock")).to_have_text("00:00:00")
+        expect(page.get_by_role("button", name="開始營運")).to_be_enabled()
+        expect(page.locator(".operations-guide")).to_have_count(0)
+        expect(page.locator('[data-marker="grid"]')).to_be_visible()
+
+    def test_all_events_are_listed_and_older_entries_reveal_on_hover(self):
+        page = self.open_site(width=1024, height=768, url=self.test_url)
+        page.get_by_role("button", name="開始營運").click()
+        page.evaluate("window.__greenGridTestClock(300)")
+        page.get_by_role("button", name="繼續營運").click()
+        page.evaluate("window.__greenGridTestClock(420)")
+        history = page.get_by_role("list", name="已發生事件，新到舊")
+        rows = history.locator("li")
+        self.assertGreater(rows.count(), 12)
+        expect(rows.first).to_contain_text("產線停止")
+        expect(rows.last).to_contain_text("今日營運開始")
+        expect(rows.nth(3)).to_have_css("opacity", "0.38")
+        history.hover(position={"x": 15, "y": 15})
+        expect(rows.nth(3)).to_have_css("opacity", "1")
+        feed = page.locator(".event-feed").bounding_box()
+        chart = page.get_by_role("region", name="用電觀測").bounding_box()
+        self.assertLessEqual(feed["y"] + feed["height"], chart["y"])
+        page.mouse.wheel(0, 700)
+        page.wait_for_function("document.querySelector('.event-log').scrollTop > 0")
+
+    def test_base_equipment_opens_from_its_scene_label(self):
+        page = self.open_site()
+        page.get_by_role("button", name="基礎維生設備", exact=True).click()
+        panel = page.get_by_role("complementary")
+        expect(panel.get_by_role("heading", name="基礎維生設備")).to_be_visible()
+        expect(panel.get_by_text("固定，不可調")).to_be_visible()
+        expect(panel.get_by_text("240 kWh")).to_be_visible()
+        expect(panel.get_by_text("00:00–24:00")).to_be_visible()
+        expect(panel.locator('input[type="range"]')).to_have_count(0)
+
+    def test_reference_schedule_saves_top_score_and_retry_is_clean(self):
+        page = self.open_site(url=self.test_url)
+        fixture = json.loads((ROOT / "docs/greengrid/reference_results.json").read_text(encoding="utf-8"))
+        page.get_by_role("button", name="工廠總覽", exact=True).click()
+        page.get_by_label("模擬倍速").select_option("3")
+        page.get_by_role("button", name="開始營運").click()
+        minute = 0
+        for step in fixture["referenceSchedule"]:
+            advance = (step["minute"] - minute) * 60 / 288
+            page.evaluate("(seconds) => window.__greenGridTestClock(seconds)", advance)
+            for line, value in zip("ABC", step["u"]):
+                control = page.get_by_role("spinbutton", name=f"產線 {line} 功率百分比")
+                control.fill(str(value * 100))
+                control.press("Tab")
+            if step["minute"] == 480:
+                page.get_by_role("button", name="繼續營運").click()
+            minute = step["minute"]
+        page.evaluate("(seconds) => window.__greenGridTestClock(seconds)", (1440-minute)*60/288)
+        expect(page.get_by_test_id("result-score")).to_have_text("S 級 · 100 分")
+        expect(page.get_by_test_id("final-profit")).to_have_text("NT$ 1,438.41")
+        expect(page.get_by_role("list", name="實際高負載減載操作")).to_contain_text("09:00:00 · C")
+        expect(page.get_by_role("list", name="實際高價時段減載操作")).to_contain_text("16:00:00 · 尖峰")
+        for _ in range(5):
+            page.get_by_role("button", name="重新開始").click()
+            expect(page.get_by_test_id("game-clock")).to_have_text("00:00:00")
+            expect(page.locator("canvas.site-canvas")).to_have_count(1)
+            page.get_by_role("button", name="開始營運").click()
+            page.evaluate("window.__greenGridTestClock(900)")
+            expect(page.get_by_test_id("final-profit")).to_have_text("NT$ 1,076.92")
+        page.reload()
+        page.get_by_role("button", name="關卡選擇").click()
+        expect(page.get_by_text("最佳 100 分 · NT$ 1,438.41")).to_be_visible()
+        expect(page.get_by_text("開發中", exact=True)).to_be_visible()
+
+    def test_failed_production_and_missing_model_fallback(self):
+        page = self.open_site(url=self.test_url, missing_glb=True)
+        page.get_by_role("button", name="計費電表", exact=True).click()
+        expect(page.locator('[data-marker="meter"]')).to_be_visible()
+        expect(page.get_by_role("heading", name="高壓計費電表")).to_be_visible()
+        page.get_by_role("button", name="工廠總覽", exact=True).click()
+        for line in "ABC":
+            control = page.get_by_role("spinbutton", name=f"產線 {line} 功率百分比")
+            control.fill("0")
+            control.press("Tab")
+        page.get_by_role("button", name="開始營運").click()
+        page.evaluate("window.__greenGridTestClock(300)")
+        page.get_by_role("button", name="繼續營運").click()
+        page.evaluate("window.__greenGridTestClock(600)")
+        expect(page.get_by_text("未通關", exact=True)).to_be_visible()
+        expect(page.get_by_text("總產量尚差 2,400 單位。")).to_be_visible()
+        expect(page.get_by_test_id("result-score")).to_have_count(0)
