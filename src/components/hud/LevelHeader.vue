@@ -76,7 +76,7 @@ function selectSpeed(event: Event) {
       <span v-else-if="interactive" class="operation-complete">{{ copy.settled }}</span>
       <button v-if="interactive" type="button" class="quiet-button header-menu" :aria-label="textCatalog.shared.mainMenu" :title="textCatalog.shared.mainMenu" @click="emit('menu')">
         <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
-          <path d="M3 4.5h12M3 9h12M3 13.5h12" />
+          <path d="M7 2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3M7 9h9m-4-4 4 4-4 4" />
         </svg>
       </button>
     </div>

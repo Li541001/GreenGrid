@@ -14,6 +14,161 @@
 
 編輯 JSON 的文字值即可。保留既有鍵名，以及 `{gap}`、`{time}` 等會由程式填入的欄位。關卡模擬數值和事件時間仍由 `docs/greengrid/LEVEL01.json` 提供。該規格內的原始文案供規格和參考工具使用，遊戲顯示上方文案檔的版本。
 
+## 專案目錄與檔案用途
+
+### 根目錄與部署設定
+
+```text
+GreenGrid/
+├── .github/                       GitHub 專案設定
+│   └── workflows/                 GitHub Actions 工作流程
+│       └── pages.yml              建置遊戲並發布至 GitHub Pages
+├── docs/                          關卡規格、資料來源與參考結果
+├── public/                        由 Vite 原樣複製至建置產物的靜態素材
+├── src/                           遊戲原始碼
+├── tests/                         單元測試與瀏覽器測試
+├── tools/                         本機開發工具
+├── .eslintrc.cjs                   ESLint 規則
+├── .gitignore                     排除依賴、建置產物與本機暫存
+├── README.md                      遊戲操作、專案結構與建置說明
+├── index.html                     網頁入口與 Vue 掛載節點
+├── package.json                   套件依賴和 npm 指令
+├── package-lock.json              鎖定 npm 安裝所用的套件版本
+├── tsconfig.json                  TypeScript 檢查與編譯選項
+├── vite.config.ts                 開發伺服器與正式建置設定
+└── vitest.config.ts               單元測試執行設定
+```
+
+- `node_modules/` 由 `npm ci` 安裝，存放本機套件。
+- `dist/` 由 `npm run build` 產生，存放可部署的網站。
+- `debug.log` 為本機除錯紀錄。
+
+### 介面、流程入口與文案
+
+```text
+src/
+├── app/                           應用程式入口與全域介面設定
+│   ├── App.vue                    載入第一關，關卡讀取失敗時顯示提示
+│   ├── format.ts                  時間、數字、電價時段與文案變數格式化
+│   ├── main.ts                    建立 Vue 應用並註冊 Pinia
+│   └── theme.css                  全域樣式、響應式版面與轉場效果
+├── components/                    Vue 介面元件
+│   ├── charts/                    用電圖表
+│   │   └── OperationsChart.vue    瞬時購電實績、預測與分時電價背景
+│   ├── dialogue/                  序章與教學對話
+│   │   ├── DialogueCard.vue       共用對話卡框架與角色頭像
+│   │   ├── LessonGraphic.vue      教學圖解與用電範例
+│   │   ├── OperationsGuide.vue    關卡操作教學卡與步驟按鈕
+│   │   └── PrologueDialogue.vue   序章對話、步驟與導覽按鈕
+│   ├── hud/                       營運畫面的即時資訊與轉場
+│   │   ├── EventsFeed.vue         顯示已觸發的營運事件
+│   │   ├── LevelHeader.vue        標題、時間、倍速、暫停與返回主選單
+│   │   └── LevelInterlude.vue     進關與結算時的粒子動畫
+│   └── panels/                    選單、設備控制與結果面板
+│       ├── DaySummary.vue         營運結算、調度回顧及參考排程
+│       ├── DeviceDetail.vue       設備說明、負載與產線控制
+│       ├── LineControl.vue        單條產線的功率滑桿與數字輸入
+│       └── MainMenu.vue           首頁、關卡選擇與遊戲設定
+├── content/                       關卡資料、設備定義與繁體中文文案
+│   ├── devices/                   案場設備及供電路徑
+│   │   └── site.ts                組合設備定義與線路拓樸
+│   ├── dialogues/                 序章各幕的場景演出
+│   │   └── prologue.ts            組合鏡頭動作、顯示步驟與序章文案
+│   ├── levels/                    關卡載入和資料驗證
+│   │   ├── level01.ts             合併第一關規格與文案
+│   │   └── schema.ts              驗證關卡設定、費率及參考結果
+│   └── text/                      依語系整理的遊戲文案
+│       └── zh-TW/                 繁體中文
+│           ├── common.json        共用按鈕、選單、圖表及介面文字
+│           ├── level-01.json      第一關的標題、設備、教學、事件與結算
+│           └── prologue.json      序章每一幕的標題、對話與提示
+├── stores/                        頁面共用的 Pinia 狀態
+│   └── inspection.ts              記錄目前選取的設備
+└── views/                         畫面層級的流程與元件組合
+    └── SiteView.vue               串接主選單、序章、營運、結算與 3D 場景
+```
+
+### 3D 引擎、遊戲流程與模擬
+
+```text
+src/
+├── engine3d/                      Three.js 場景、鏡頭及互動
+│   ├── animation/                 場景動畫
+│   │   └── energyNetwork.ts       依供電路徑及功率繪製能量流
+│   ├── camera/                    鏡頭投影及視角控制
+│   │   └── SiteCamera.ts          正交鏡頭、平移、縮放與重設視角
+│   ├── interaction/               手勢與指標事件
+│   │   └── sitePointer.ts         區分點選、拖曳、滾輪與雙指縮放
+│   ├── models/                    3D 模型與素材載入
+│   │   ├── ModelRegistry.ts       註冊、載入並管理設備模型
+│   │   ├── primitives.ts          模型共用的幾何形體與材質工具
+│   │   └── siteModels.ts          地形、工廠與設備模型及座標
+│   └── scene/                     場景組裝與更新
+│       └── createSiteScene.ts     管理渲染、選取、標籤投影與場景生命週期
+├── game/                          遊戲流程、任務、音效與存檔
+│   ├── audio/                     遊戲音效
+│   │   └── siteAudio.ts           播放按鈕、警告與完成提示音
+│   ├── clock/                     遊戲時間
+│   │   └── fixedStepClock.ts      把經過時間換成固定長度的模擬時間步
+│   ├── controller/                遊戲指令與狀態協調
+│   │   └── gameController.ts      處理啟停與調度，推進模擬並發布快照
+│   ├── events/                    關卡事件排程
+│   │   └── eventSchedule.ts       按模擬時間取出到期事件
+│   ├── missions/                  預測、計分與策略回顧
+│   │   ├── dispatchReview.ts      分析減載操作與各電價時段的訂單產量
+│   │   ├── forecast.ts            產生基準策略的負載預測
+│   │   └── levelResults.ts        計算任務進度、通關條件與收益分數
+│   └── save/                      本機遊戲進度
+│       └── progress.ts            驗證、讀取及保存設定與最佳成績
+└── simulation/                    電力、產量與經濟計算
+    ├── dispatch/                  負載調度
+    │   └── loadDispatch.ts        計算各設備當下的運轉狀態與需求
+    ├── economics/                 費率、需量與電費
+    │   ├── billing.ts             累計流動電費並計算基本費與超約費
+    │   ├── demandMeter.ts         統計需量時窗及各時段最高需量
+    │   ├── index.ts               匯出費率、需量與帳務模組
+    │   └── tariff.ts              解析電價時段及適用費率
+    ├── production/                產線及訂單計算
+    │   └── production.ts          計算各線產量、訂單餘量與生產貢獻
+    ├── topology/                  線路功率計算
+    │   └── loadFlows.ts           把負載功率對應至供電線路
+    ├── simulation.ts              按時間步整合調度、電費、產量與快照
+    └── types.ts                   模擬狀態、快照與歷史資料型別
+```
+
+### 規格、素材、測試與工具
+
+```text
+├── docs/                          設計規格及驗收依據
+│   └── greengrid/                 第一關規格與參考資料
+│       ├── GDD.md                 遊戲規則、教學目標與體驗設計
+│       ├── LEVEL01.json           第一關的費率、設備、任務與事件時間
+│       ├── README.md              規格目錄與閱讀順序
+│       ├── SOURCES.md             歷史費率來源及模擬假設
+│       ├── TDD.md                 技術設計與驗收要求
+│       ├── reference_results.json 基準結果、參考排程與對照數值
+│       ├── reference_solver.py    計算第一關參考排程和結果
+│       └── ui_reference.jpg       介面設計參考圖
+├── public/                        網站可直接讀取的素材
+│   ├── assets/                    遊戲美術資產
+│   │   └── models/                3D 模型檔
+│   │       └── meter.glb          計費電表模型
+│   └── favicon.svg                網頁分頁圖示
+├── tests/                         自動測試
+│   ├── e2e/                       Chromium 端對端測試
+│   │   └── test_site.py           驗證教學、調度、觸控及結算流程
+│   └── unit/                      Vitest 單元測試
+│       ├── camera.test.ts         鏡頭縮放、平移及重設
+│       ├── economics.test.ts      時間電價、需量與電費計算
+│       ├── gameController.test.ts 遊戲指令、時間步及營運流程
+│       ├── level.test.ts          關卡設定和資料驗證
+│       ├── levelRelease.test.ts   第一關基準與參考排程的發版驗證
+│       ├── simulation.test.ts     負載、產量與模擬結果
+│       └── siteAnimation.test.ts  場景模型及設備動畫
+└── tools/                         開發用資產工具
+    └── export-meter.mjs           產生計費電表 GLB
+```
+
 ## 執行與建置
 
 需要 Node.js 22.13 以上的 22.x，或 Node.js 24 以上。
