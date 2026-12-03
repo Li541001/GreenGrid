@@ -6,10 +6,11 @@ export function createFixedStepClock(stepSeconds: number) {
     clear() {
       accumulatedSeconds = 0
     },
-    advance(gameSeconds: number, tick: () => boolean) {
-      accumulatedSeconds += gameSeconds
-      while (accumulatedSeconds + tolerance >= stepSeconds) {
-        accumulatedSeconds = Math.max(0, accumulatedSeconds - stepSeconds)
+    advance(elapsedSeconds: number, tick: () => boolean) {
+      accumulatedSeconds += elapsedSeconds
+      const steps = Math.floor((accumulatedSeconds + tolerance) / stepSeconds)
+      accumulatedSeconds = Math.max(0, accumulatedSeconds - steps * stepSeconds)
+      for (let index = 0; index < steps; index++) {
         if (!tick()) {
           accumulatedSeconds = 0
           break

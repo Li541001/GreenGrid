@@ -1,27 +1,41 @@
 <script setup lang="ts">
 import commonText from '../../content/text/zh-TW/common.json'
 import textCatalog from '../../content/text/zh-TW/level-01.json'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { formatCopy, formatGameTime, formatMoney, formatPower, formatRate, formatUnits, periodNames } from '../../app/format'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { Forecast } from '../../game/missions/forecast'
 import type { GameSnapshot } from '../../game/controller/gameController'
 import { evaluateDay, referenceFor } from '../../game/missions/levelResults'
+import type { EventChallengeResult } from '../../game/missions/eventChallenges'
 import type { DispatchReview } from '../../game/missions/dispatchReview'
 import type { Tariff } from '../../simulation/economics'
 import type { DemandWindow } from '../../simulation/economics/demandMeter'
 import type { LoadSample } from '../../simulation/types'
 import OperationsChart from '../charts/OperationsChart.vue'
+import { useRewardCollection } from './useRewardCollection'
 
 const copy = textCatalog.results
+const events = textCatalog.eventChallenges
+const eventTitle = {
+  opening: textCatalog.scene.opening, closing: textCatalog.scene.closing,
+  semiStart: events.alerts.semiStart.title,
+  coldUp: events.alerts.coldUp.title, peakStart: events.alerts.peakStart.title,
+}
 
 const props = defineProps<{
   level: LevelConfig; snapshot: GameSnapshot; tariff: Tariff; forecast: Forecast;
   load: readonly LoadSample[]; demand: readonly DemandWindow[]
   review: DispatchReview
+  eventResults: readonly EventChallengeResult[]
+  reducedMotion: boolean
 }>()
-defineEmits<{ retry: []; menu: [] }>()
-const result = computed(() => evaluateDay(props.level, props.snapshot))
+const emit = defineEmits<{ retry: []; menu: []; pointsCollected: [] }>()
+const summaryPanel = ref<HTMLElement | null>(null)
+const earned = computed(() => props.eventResults.reduce((sum, event) => sum + event.points, 0))
+useRewardCollection(() => summaryPanel.value, () => props.reducedMotion, () => emit('pointsCollected'))
+const allEventsCompleted = computed(() => props.eventResults.every(({ completion }) => completion === 100))
+const result = computed(() => evaluateDay(props.level, props.snapshot, allEventsCompleted.value))
 const overagePeak = computed(() => props.demand.reduce<DemandWindow | undefined>((peak, window) => {
   if (window.gridKW <= props.tariff.contractKW + props.level.scoring.tolerance) return peak
   return !peak || peak.gridKW < window.gridKW ? window : peak
@@ -59,7 +73,7 @@ const bestSchedule = computed(() => {
 </script>
 
 <template>
-  <section class="day-summary card" aria-labelledby="summary-title" tabindex="-1">
+  <section ref="summaryPanel" class="day-summary card" aria-labelledby="summary-title" tabindex="-1">
     <header class="summary-heading">
       <div>
         <p class="eyebrow">{{ copy.heading }}</p>
@@ -76,7 +90,24 @@ const bestSchedule = computed(() => {
       <div><span>{{ copy.dailyProfit }}</span><strong data-testid="final-profit">NT$ {{ formatMoney(snapshot.billing.estimatedDailyNetNTD) }}</strong></div>
       <div v-if="result.baseline !== undefined"><span>{{ copy.baseline }}</span><strong>NT$ {{ formatMoney(result.baseline) }}</strong></div>
       <div v-if="difference !== null"><span>{{ copy.difference }}</span><strong>{{ difference >= 0 ? '+' : '−' }}NT$ {{ formatMoney(Math.abs(difference)) }}</strong></div>
+      <div v-if="comparison"><span>{{ copy.bestStrategyProfit }}</span><strong data-testid="best-strategy-profit">NT$ {{ formatMoney(comparison.reference.profit) }}</strong></div>
     </div>
+    <section class="event-results" aria-labelledby="event-results-title">
+      <div class="event-results-heading">
+        <h3 id="event-results-title">{{ events.heading }}</h3>
+        <strong class="reward-collector" :data-reward-total="formatCopy(events.reward, { points: earned })">
+          {{ formatCopy(events.earned, { points: earned }) }}
+        </strong>
+      </div>
+      <p v-if="!allEventsCompleted" class="billing-note">{{ events.perfectRequirement }}</p>
+      <ul>
+        <li v-for="event in eventResults" :key="event.id">
+          <div><strong>{{ eventTitle[event.id] }}</strong><small>{{ events.difficulty[event.difficulty] }} · {{ event.completion }}%</small></div>
+          <div>{{ formatCopy(events.results[event.id], Object.fromEntries(Object.entries(event.values).map(([key, value]) => [key, formatUnits(value)]))) }}</div>
+          <b :class="{ 'earned-points': event.points > 0 }">{{ event.points ? formatCopy(events.reward, { points: event.points }) : events.missed }}</b>
+        </li>
+      </ul>
+    </section>
     <div class="summary-columns">
       <div>
         <h3>{{ copy.productionAndCost }}</h3>
@@ -106,12 +137,6 @@ const bestSchedule = computed(() => {
         </dl>
       </div>
     </div>
-    <ul class="result-feedback">
-      <li v-if="result.missedTotal">{{ formatCopy(copy.totalGap, { gap: formatUnits(result.progress.totalGap) }) }}</li>
-      <li v-for="line in result.missedLines" :key="line.id">{{ formatCopy(copy.lineGap, { line: line.id, gap: formatUnits(line.gap) }) }}</li>
-      <li v-if="result.interrupted">{{ copy.interruptedSupply }}</li>
-      <li v-if="overagePeak">{{ formatCopy(copy.reviewOverage, { time: formatGameTime(overagePeak.simSec) }) }}</li>
-    </ul>
     <section class="strategy-review" :aria-label="copy.analysisLabel">
       <h3>{{ copy.analysisHeading }}</h3>
       <div class="strategy-block">

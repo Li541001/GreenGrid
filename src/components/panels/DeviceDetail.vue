@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import textCatalog from '../../content/text/zh-TW/level-01.json'
 import { computed, ref } from 'vue'
-import { formatGameTime, formatMoney, formatPower, formatUnits, periodNames } from '../../app/format'
+import { formatGameTime, formatMoney, formatPower, formatRate, formatUnits, periodNames } from '../../app/format'
 import type { SiteDevice } from '../../content/devices/site'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { GameSnapshot } from '../../game/controller/gameController'
@@ -24,7 +24,6 @@ const netDelta = computed(() => {
   return before ? currentEconomics.value.net - before.net : null
 })
 const upcomingOverage = computed(() => projectedOverage(props.tariff, props.snapshot))
-
 function adjust(id: string, ratio: number) {
   previousRatio.value = props.snapshot.devices[id].commandRatio
   emit('adjust', id, ratio)
@@ -42,6 +41,8 @@ const facts = computed(() => {
       ...(line.mode === 'backlog' ? [
         [copy.orderSize, formatUnits(line.orderUnits), copy.units],
         [copy.remainingOrder, formatUnits(props.snapshot.production.remainingOrder[line.id] ?? 0), copy.units],
+        [copy.cTargetGap, formatUnits(Math.max(0,
+          (props.level.objectives.minUnitsByLine[line.id] ?? 0) - (props.snapshot.production.produced[line.id] ?? 0))), copy.units],
       ] : []),
     ]
   }
@@ -74,7 +75,7 @@ const facts = computed(() => {
       </button>
     </div>
     <p class="device-role">{{ device.role }}</p>
-    <h2 id="device-title">{{ device.name }}</h2>
+    <h2 id="device-title" tabindex="-1">{{ device.name }}</h2>
     <p class="device-description">{{ device.description }}</p>
     <LineControl
       v-if="device.kind === 'flexLoad' && state" :state="state" :title="copy.setRatio"
@@ -87,6 +88,7 @@ const facts = computed(() => {
         @adjust="adjust"
       />
     </template>
+    <slot name="objectives" />
     <dl v-if="facts.length" class="device-facts">
       <div v-for="[label, value, unit] in facts" :key="label">
         <dt>{{ label }}</dt>
@@ -103,6 +105,9 @@ const facts = computed(() => {
     <section v-if="currentEconomics || device.kind === 'factory'" class="fixed-profile" :aria-label="copy.dispatchImpact">
       <h3>{{ copy.impactEstimate }}</h3>
       <template v-if="currentEconomics">
+        <div v-if="device.kind === 'flexLoad' && state">
+          <span>{{ copy.productionPerHour }}</span><strong>{{ formatUnits(state.actualRatio * device.line.unitsPerHour) }} {{ copy.units }}</strong>
+        </div>
         <div><span>{{ copy.contributionPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.contribution) }}</strong></div>
         <div><span>{{ copy.energyCostPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.energyCost) }}</strong></div>
         <div><span>{{ copy.netPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.net) }}</strong></div>
@@ -133,7 +138,11 @@ const facts = computed(() => {
         </template>
       </section>
       <section class="fixed-profile" :aria-label="copy.costEstimate">
-        <h3>{{ copy.costHeading }}</h3>
+        <h3 id="device-meter-cost" tabindex="-1">{{ copy.costHeading }}</h3>
+        <div v-if="snapshot.tariff.effectiveRateNTDPerKWh !== null">
+          <span>{{ copy.currentRate }}</span>
+          <strong>{{ periodNames[snapshot.tariff.period ?? 'off'] }} · NT$ {{ formatRate(snapshot.tariff.effectiveRateNTDPerKWh) }} / kWh</strong>
+        </div>
         <div><span>{{ copy.cumulativeEnergyCost }}</span><strong>{{ formatMoney(snapshot.billing.adjustedEnergyNTD) }}</strong></div>
         <div><span>{{ copy.allocatedBasicCost }}</span><strong>{{ formatMoney(snapshot.billing.basicDailyNTD) }}</strong></div>
         <div><span>{{ copy.allocatedOverageCost }}</span><strong>{{ formatMoney(snapshot.billing.overageDailyNTD) }}</strong></div>

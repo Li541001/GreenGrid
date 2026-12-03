@@ -1,100 +1,108 @@
 {
   "levelConfigVersion": "level01-v0.2",
   "tariffVersion": "tpc-hv-fixed3-20240401-083",
-  "note": "Provisional scenario values; continuous LP, 15-minute slots, replay validation needed in game.",
+  "note": "Verified full-score reference under the Level 01 goals with 2.5 percentage-point input steps.",
   "baseline": {
     "profit": 1076.9243499999993,
-    "revenue": 11440.0,
-    "kWh": 2015.0,
+    "revenue": 11440,
+    "kWh": 2015,
     "energyCost": 8818.228500000001,
     "basicCost": 791.544,
     "overageMonthly": 22599.0945,
     "overageDaily": 753.3031500000001,
     "demand": {
-      "peak": 120.0,
-      "semi": 175.0,
-      "off": 160.0
+      "peak": 120,
+      "semi": 175,
+      "off": 160
     },
     "production": [
-      1000.0,
-      1000.0,
-      600.0
+      1000,
+      1000,
+      600
     ]
   },
   "reference": {
-    "profit": 1438.4125999999978,
-    "revenue": 11240.0,
-    "kWh": 1975.0,
-    "energyCost": 8640.5205,
+    "profit": 1314.673699996296,
+    "revenue": 11071.249999999312,
+    "kWh": 1960.000000000638,
+    "energyCost": 8573.880000003017,
     "basicCost": 791.544,
-    "overageMonthly": 11085.687,
-    "overageDaily": 369.52290000000005,
+    "overageMonthly": 11734.569000000001,
+    "overageDaily": 391.1523,
     "demand": {
-      "peak": 120.0,
-      "semi": 145.0,
-      "off": 160.0
+      "peak": 120,
+      "semi": 147,
+      "off": 160
     },
     "production": [
-      1000.0,
-      1000.0,
-      500.0
+      1000,
+      962.5,
+      500
     ]
   },
   "referenceSchedule": [
     {
       "minute": 0,
       "u": [
-        0.0,
-        0.0,
-        0.0
+        0,
+        0,
+        0
       ]
     },
     {
       "minute": 480,
       "u": [
-        1.0,
-        1.0,
-        1.0
+        1,
+        1,
+        1
       ]
     },
     {
       "minute": 540,
       "u": [
-        1.0,
-        1.0,
-        0.625
+        1,
+        1,
+        0.675
       ]
     },
     {
       "minute": 660,
       "u": [
-        1.0,
-        1.0,
-        0.25
+        1,
+        0.625,
+        0
       ]
     },
     {
       "minute": 720,
       "u": [
-        1.0,
-        1.0,
-        0.625
+        1,
+        1,
+        0.65
+      ]
+    },
+    {
+      "minute": 840,
+      "u": [
+        1,
+        1,
+        0.675
       ]
     },
     {
       "minute": 960,
       "u": [
-        1.0,
-        1.0,
-        0.0
+        1,
+        1,
+        0
       ]
     },
     {
       "minute": 1080,
       "u": [
-        0.0,
-        0.0,
-        0.0
+        0,
+        0,
+        0
       ]
     }
   ]

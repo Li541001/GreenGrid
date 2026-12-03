@@ -3,6 +3,7 @@ import type { Site } from '../content/devices/site'
 import type { PrologueFrame } from '../content/dialogues/prologue'
 import type { LevelConfig } from '../content/levels/schema'
 import { createSiteScene } from '../engine3d/scene/createSiteScene'
+import type { EventSignal } from '../game/events/eventPresentation'
 import type { GameSnapshot } from '../game/controller/gameController'
 
 interface SiteSceneOptions {
@@ -10,6 +11,7 @@ interface SiteSceneOptions {
   selectedId(): string | null
   reducedMotion(): boolean
   snapshot(): GameSnapshot
+  eventSignal(): EventSignal | null
   prologueFrame(): PrologueFrame | null
   onPrologueReady(): void
   onContextLost(): void
@@ -47,6 +49,7 @@ export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneO
       scene.select(options.selectedId())
       scene.setReducedMotion(options.reducedMotion())
       scene.setReadings(options.snapshot())
+      scene.setEventSignal(options.eventSignal())
       const frame = options.prologueFrame()
       if (frame) scene.present(frame, options.onPrologueReady, true)
       sceneError.value = false
@@ -69,5 +72,6 @@ export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneO
   }
 
   watch(options.selectedId, (id) => engine.value?.select(id))
+  watch(options.eventSignal, (signal) => engine.value?.setEventSignal(signal))
   return { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene }
 }

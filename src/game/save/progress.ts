@@ -9,6 +9,7 @@ const saveSchema = z.object({
   settings: z.object({ volume: z.number().min(0).max(1), reducedMotion: z.boolean() }),
   best: z.object({ score: z.number().min(0).max(100), profit: z.number() }).nullable(),
   unlocked: z.boolean(),
+  rewardPoints: z.int().nonnegative().default(0),
 })
 
 export type Progress = z.infer<typeof saveSchema>
@@ -17,7 +18,7 @@ export const saveKey = 'greengrid-progress'
 export function defaultProgress(level: LevelConfig): Progress {
   return {
     schemaVersion: 1, levelConfigVersion: level.levelConfigVersion, tariffVersion: level.tariff.id,
-    settings: { volume: 0.45, reducedMotion: false }, introSeen: false, best: null, unlocked: false,
+    settings: { volume: 0.45, reducedMotion: false }, introSeen: false, best: null, unlocked: false, rewardPoints: 0,
   }
 }
 
@@ -28,7 +29,7 @@ export function loadProgress(level: LevelConfig, storage: Pick<Storage, 'getItem
     if (text === null) return { progress: defaults, recovery: false }
     const saved = saveSchema.parse(JSON.parse(text))
     if (saved.levelConfigVersion !== defaults.levelConfigVersion || saved.tariffVersion !== defaults.tariffVersion) {
-      return { progress: { ...defaults, settings: saved.settings }, recovery: true }
+      return { progress: { ...defaults, settings: saved.settings, rewardPoints: saved.rewardPoints }, recovery: true }
     }
     return { progress: saved, recovery: false }
   } catch {

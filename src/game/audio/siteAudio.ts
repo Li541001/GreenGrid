@@ -1,8 +1,9 @@
-type Cue = 'click' | 'warning' | 'complete'
+type Cue = 'click' | 'warning' | 'complete' | 'event'
 
 const tones: Record<Cue, readonly number[]> = {
   click: [520, 680],
   warning: [488, 370, 488],
+  event: [230, 340, 230, 460],
   complete: [523, 659, 784, 1047],
 }
 
@@ -23,7 +24,7 @@ export function createSiteAudio() {
           const start = now + index * (duration * 0.66)
           const oscillator = context.createOscillator()
           const envelope = context.createGain()
-          oscillator.type = cue === 'warning' ? 'triangle' : 'sine'
+          oscillator.type = cue === 'warning' || cue === 'event' ? 'triangle' : 'sine'
           oscillator.frequency.value = frequency
           envelope.gain.setValueAtTime(0, start)
           envelope.gain.linearRampToValueAtTime(0.075 * volume, start + 0.016)

@@ -6,6 +6,7 @@ interface GuideOptions {
   currentRatio(): number
   restoreRatio(ratio: number): void
   clearSelection(): void
+  selectPracticeDevice(): void
   expandMissions(): void
 }
 
@@ -59,6 +60,28 @@ export function useOperationsGuide(options: GuideOptions) {
     }
   }
 
+  function previousGuide() {
+    switch (guide.value) {
+      case 'select': showGuide('tasks'); break
+      case 'adjust':
+        leavePractice()
+        showGuide('select')
+        break
+      case 'demand': jumpGuide('adjust'); break
+      case 'tariff': showGuide('demand'); break
+      case 'start': showGuide('tariff'); break
+    }
+  }
+
+  function jumpGuide(step: GuideStep) {
+    if (guide.value === step) return
+    leavePractice()
+    if (step === 'adjust') {
+      showGuide('select')
+      options.selectPracticeDevice()
+    } else showGuide(step)
+  }
+
   function finishGuide() {
     leavePractice()
     guide.value = null
@@ -69,5 +92,5 @@ export function useOperationsGuide(options: GuideOptions) {
     nextTick(() => document.querySelector<HTMLElement>('.play-button')?.focus({ preventScroll: true }))
   }
 
-  return { guide, practiceAdjusted, showGuide, acceptDevice, recordAdjustment, leavePractice, advanceGuide, finishGuide, skipGuide }
+  return { guide, practiceAdjusted, showGuide, acceptDevice, recordAdjustment, leavePractice, advanceGuide, previousGuide, jumpGuide, finishGuide, skipGuide }
 }

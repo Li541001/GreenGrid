@@ -90,10 +90,9 @@ export const levelSchema = z.object({
   timezone: z.literal('Asia/Taipei'),
   durationGameSeconds: z.literal(86_400),
   clock: z.object({
-    baseGameSecondsPerRealSecond: z.literal(96),
     tickGameSeconds: z.literal(1),
-    speeds: z.tuple([z.literal(0), z.literal(0.75), z.literal(1), z.literal(1.5), z.literal(1.875), z.literal(3)]),
-    defaultSpeed: z.literal(1),
+    speeds: z.tuple([z.literal(0), z.literal(1), z.literal(20), z.literal(60), z.literal(300)]),
+    defaultSpeed: z.literal(20),
     pauseWhenHidden: z.literal(true),
   }),
   camera: z.object({
@@ -115,7 +114,7 @@ export const levelSchema = z.object({
     minTotalUnits: nonnegative, minUnitsByLine: z.record(id, nonnegative),
     criticalSupplyRequired: z.literal(true), optimize: z.literal('netProfit'),
   }),
-  events: z.array(z.object({ id, minute, message: id, pauseOnFirstPlay: z.boolean().optional() })).min(1),
+  events: z.array(z.object({ id, minute, message: id })).min(1),
   scoring: z.object({
     mode: z.literal('profit-normalized-if-pass'), baselineStrategy: z.literal('all-on-until-order-cap'),
     referenceFile: z.literal('reference_results.json'),

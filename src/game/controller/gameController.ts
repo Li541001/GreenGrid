@@ -2,6 +2,7 @@ import type { LevelConfig } from '../../content/levels/schema'
 import { createSimulation } from '../../simulation/simulation'
 import type { SimulationSnapshot } from '../../simulation/types'
 import { createFixedStepClock } from '../clock/fixedStepClock'
+import { isChallengeNotice } from '../missions/eventChallenges'
 import { createEventSchedule } from '../events/eventSchedule'
 import type { GameEvent } from '../events/eventSchedule'
 
@@ -13,7 +14,7 @@ export type Command =
   | { type: 'RETRY' }
 
 export type Phase = 'paused' | 'running' | 'result'
-export type PauseReason = 'manual' | 'opening' | 'hidden'
+export type PauseReason = 'manual' | 'event' | 'hidden'
 
 export interface GameSnapshot extends SimulationSnapshot {
   readonly schemaVersion: number
@@ -21,6 +22,7 @@ export interface GameSnapshot extends SimulationSnapshot {
   readonly phase: Phase
   readonly speed: number
   readonly selectedSpeed: number
+  readonly gameDecisecond: number
   readonly pauseReason: PauseReason | null
   readonly events: readonly GameEvent[]
   readonly processedEventIds: readonly string[]
@@ -34,23 +36,22 @@ export interface ReplayCommand {
 
 type Listener = (snapshot: GameSnapshot) => void
 
-const snapshotIntervalSeconds = 1 / 6
+const updatesPerRealSecond = 10
 
-export function createGameController(level: LevelConfig, { pauseAtOpening = true } = {}) {
+export function createGameController(level: LevelConfig, { pauseAtEvents = true, devTools = false } = {}) {
   let simulation = createSimulation(level)
   let schedule = createEventSchedule(level.events)
-  const clock = createFixedStepClock(level.clock.tickGameSeconds)
-  const speeds = new Set<number>(level.clock.speeds)
+  const clock = createFixedStepClock(1 / updatesPerRealSecond)
+  const availableSpeeds = Object.freeze(devTools ? [...level.clock.speeds, 1800] : [...level.clock.speeds])
   const listeners = new Set<Listener>()
   const replay: ReplayCommand[] = []
 
   let phase: Phase = 'paused'
+  let gameDeciseconds = 0
   let selectedSpeed: number = level.clock.defaultSpeed
   let pauseReason: PauseReason | null = null
-  let firstPlay = pauseAtOpening
   let events: readonly GameEvent[] = Object.freeze([])
   let processedEventIds: readonly string[] = Object.freeze([])
-  let sincePublish = 0
 
   function getSnapshot(): GameSnapshot {
     return Object.freeze({
@@ -60,6 +61,7 @@ export function createGameController(level: LevelConfig, { pauseAtOpening = true
       phase,
       speed: phase === 'running' ? selectedSpeed : 0,
       selectedSpeed,
+      gameDecisecond: gameDeciseconds,
       pauseReason,
       events,
       processedEventIds,
@@ -67,7 +69,6 @@ export function createGameController(level: LevelConfig, { pauseAtOpening = true
   }
 
   function publish() {
-    sincePublish = 0
     if (listeners.size === 0) return
     const snapshot = getSnapshot()
     listeners.forEach((listener) => listener(snapshot))
@@ -88,11 +89,9 @@ export function createGameController(level: LevelConfig, { pauseAtOpening = true
     if (simulation.simSec === level.durationGameSeconds) {
       phase = 'result'
       pauseReason = null
-    } else if (firstPlay && due.some(({ pauseOnFirstPlay }) => pauseOnFirstPlay)) {
-      firstPlay = false
-      pause('opening')
+    } else if (pauseAtEvents && due.some(({ id }) => isChallengeNotice(id))) {
+      pause('event')
     }
-    return due.length > 0 || phase !== 'running'
   }
 
   function record(command: ReplayCommand['payload']) {
@@ -110,6 +109,7 @@ export function createGameController(level: LevelConfig, { pauseAtOpening = true
     processedEventIds = Object.freeze([])
     replay.length = 0
     selectedSpeed = level.clock.defaultSpeed
+    gameDeciseconds = 0
     phase = 'paused'
     pauseReason = null
     clock.clear()
@@ -128,7 +128,7 @@ export function createGameController(level: LevelConfig, { pauseAtOpening = true
         if (!simulation.setLineRatio(command.id, command.ratio)) return false
         break
       case 'SET_SPEED':
-        if (!speeds.has(command.ratio)) return false
+        if (!availableSpeeds.includes(command.ratio)) return false
         if (command.ratio === 0) pause('manual')
         else selectedSpeed = command.ratio
         break
@@ -150,14 +150,22 @@ export function createGameController(level: LevelConfig, { pauseAtOpening = true
 
   function advance(realSeconds: number) {
     if (phase !== 'running' || !Number.isFinite(realSeconds) || realSeconds <= 0) return
-    sincePublish += realSeconds
-    const gameSeconds = realSeconds * level.clock.baseGameSecondsPerRealSecond * selectedSpeed
-    clock.advance(gameSeconds, () => {
-      simulation.step()
-      if (applyBoundary()) publish()
+    clock.advance(realSeconds, () => {
+      gameDeciseconds += selectedSpeed
+      const tickDeciseconds = level.clock.tickGameSeconds * updatesPerRealSecond
+      while (gameDeciseconds >= tickDeciseconds) {
+        gameDeciseconds -= tickDeciseconds
+        simulation.step()
+        applyBoundary()
+        if (phase !== 'running') {
+          // An event or settlement stops at its exact game-second boundary.
+          gameDeciseconds = 0
+          break
+        }
+      }
+      publish()
       return phase === 'running'
     })
-    if (phase === 'running' && sincePublish >= snapshotIntervalSeconds) publish()
   }
 
   function pauseForHidden() {
@@ -167,6 +175,7 @@ export function createGameController(level: LevelConfig, { pauseAtOpening = true
   }
 
   return {
+    availableSpeeds,
     getSnapshot,
     subscribe(listener: Listener) {
       listeners.add(listener)

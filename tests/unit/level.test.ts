@@ -6,9 +6,16 @@ import { loadLevel01 } from '../../src/content/levels/level01'
 import { levelSchema, parseReferenceResults } from '../../src/content/levels/schema'
 
 describe('first-level assets', () => {
-  it('loads the official scenario data directly without changing the fee tables', () => {
+  it('loads official scenario data and applies player-facing names and messages', () => {
     const level = loadLevel01()
-    expect(level).toEqual(levelSource)
+    expect({
+      ...level,
+      fixedLoads: level.fixedLoads.map((load, index) => ({ ...load, name: levelSource.fixedLoads[index].name })),
+      lines: level.lines.map((line, index) => ({ ...line, name: levelSource.lines[index].name })),
+      events: level.events.map((event, index) => ({ ...event, message: levelSource.events[index].message })),
+    }).toEqual(levelSource)
+    expect(level.fixedLoads.find(({ id }) => id === 'cold')?.name).toBe('冰箱')
+    expect(level.events.find(({ id }) => id === 'coldWarn')?.message).toContain('冰箱')
     expect(level.camera.elevationDeg).toBe(30)
     expect(level.tariff.ratesNTDPerKWh.summer).toMatchObject({ peak: 8.05, semi: 5.02, off: 2.18 })
     expect(level.tariff.industryAdjustmentFactor).toBe(0.885)

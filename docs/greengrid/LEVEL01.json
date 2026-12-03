@@ -9,7 +9,7 @@
   "date": "2024-06-03",
   "timezone": "Asia/Taipei",
   "durationGameSeconds": 86400,
-  "clock": {"baseGameSecondsPerRealSecond": 96, "tickGameSeconds": 1, "speeds": [0, 0.75, 1, 1.5, 1.875, 3], "defaultSpeed": 1, "pauseWhenHidden": true},
+  "clock": {"tickGameSeconds": 1, "speeds": [0, 1, 20, 60, 300], "defaultSpeed": 20, "pauseWhenHidden": true},
   "camera": {"type": "orthographic", "elevationDeg": 30, "azimuthDeg": 45, "panOnDrag": true, "zoomRequiresCtrl": true, "rotateEnabled": false, "dragThresholdPx": 5},
   "tariff": {
     "id": "tpc-hv-fixed3-20240401-083",
@@ -49,7 +49,7 @@
   "events": [
     {"id":"start","minute":0,"message":"今日營運開始，現在是離峰。可先設定產線。"},
     {"id":"openingSoon","minute":465,"message":"15 分鐘後開工，注意 C 訂單可移轉。"},
-    {"id":"opening","minute":480,"message":"工廠開始生產。請調整產線。","pauseOnFirstPlay":true},
+    {"id":"opening","minute":480,"message":"工廠開始生產。請調整產線。"},
     {"id":"semiStart","minute":540,"message":"半尖峰電價開始。"},
     {"id":"coldWarn","minute":645,"message":"11:00 冷藏用電將增加 15 kW，請留意需量。"},
     {"id":"coldUp","minute":660,"message":"冷藏系統增載，不可切。"},

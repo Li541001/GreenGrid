@@ -12,8 +12,8 @@
     "importAndContract": "瞬時購電 / 契約",
     "overContract": "瞬時功率已超過契約容量",
     "dailyProfit": "今日估算淨收益",
+    "rewardPoints": "點數",
     "speed": "模擬倍速",
-    "topSpeed": " 極速",
     "settled": "已結算"
   },
   "transitions": {
@@ -68,6 +68,8 @@
     "tariffLegend": "電價時段背景圖例"
   },
   "lineControl": {
+    "stepDown": "降低一格",
+    "stepUp": "提高一格",
     "linePrefix": "產線 ",
     "sliderSuffix": " 功率滑桿",
     "percentSuffix": " 功率百分比",

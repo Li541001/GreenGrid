@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import textCatalog from '../content/text/zh-TW/level-01.json'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
+import { formatCopy, formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
 import OperationsChart from '../components/charts/OperationsChart.vue'
 import OperationsGuide from '../components/dialogue/OperationsGuide.vue'
 import PrologueDialogue from '../components/dialogue/PrologueDialogue.vue'
+import { DevStepJump } from '../components/dialogue/developmentTools'
+import DispatchPractice from '../components/dialogue/DispatchPractice.vue'
 import EventsFeed from '../components/hud/EventsFeed.vue'
 import LevelInterlude from '../components/hud/LevelInterlude.vue'
 import DaySummary from '../components/panels/DaySummary.vue'
 import DeviceDetail from '../components/panels/DeviceDetail.vue'
 import MainMenu from '../components/panels/MainMenu.vue'
 import LevelHeader from '../components/hud/LevelHeader.vue'
+import PhaseObjectives from '../components/hud/PhaseObjectives.vue'
 import { createSite } from '../content/devices/site'
 import { createPrologue } from '../content/dialogues/prologue'
 import type { LevelConfig } from '../content/levels/schema'
@@ -19,9 +22,15 @@ import type { GameSnapshot } from '../game/controller/gameController'
 import { buildBaselineForecast } from '../game/missions/forecast'
 import { reviewDispatch } from '../game/missions/dispatchReview'
 import type { DispatchReview } from '../game/missions/dispatchReview'
+import { isChallengeNotice, scoreEventChallenges } from '../game/missions/eventChallenges'
+import { dispatchObjectives } from '../game/missions/dispatchObjectives'
+import type { ProductionAtEvents } from '../game/missions/dispatchObjectives'
+import type { ChallengeId, EventChallengeResult } from '../game/missions/eventChallenges'
 import { evaluateDay, missionProgress } from '../game/missions/levelResults'
 import { defaultProgress, loadProgress, saveProgress } from '../game/save/progress'
 import type { Progress } from '../game/save/progress'
+import { eventSignalFor } from '../game/events/eventPresentation'
+import type { EventSignal } from '../game/events/eventPresentation'
 import { createSiteAudio } from '../game/audio/siteAudio'
 import { createTariff } from '../simulation/economics'
 import { useInspectionStore } from '../stores/inspection'
@@ -43,12 +52,27 @@ const screen = ref<'menu' | 'intro' | 'play'>('menu')
 const stepIndex = ref(0)
 const step = computed(() => prologue[stepIndex.value])
 const dialogueReady = ref(false)
+const practiceOpen = ref(false)
 const tariff = createTariff(level)
 const forecast = computed(() => buildBaselineForecast(level))
 const compactLayout = window.matchMedia('(max-width: 720px), (max-width: 1024px) and (orientation: portrait)')
 const chartCollapsed = ref(false)
 const interlude = ref<'entry' | 'results' | null>(null)
-const shiftNotice = shallowRef<{ id: 'opening' | 'closing'; minute: number } | null>(null)
+const shiftNotice = shallowRef<{ id: ChallengeId; minute: number; signal: EventSignal } | null>(null)
+const activeEventSignal = computed(() => shiftNotice.value?.signal ?? null)
+const eventResults = shallowRef<EventChallengeResult[]>([])
+const uncollectedReward = ref(0)
+const eventCopy = textCatalog.eventChallenges
+const alertCopy = computed(() => {
+  const id = shiftNotice.value?.id
+  if (!id || id === 'opening' || id === 'closing') return null
+  const alert = eventCopy.alerts[id]
+  return {
+    ...alert,
+    detail: formatCopy(alert.detail, { rate: formatRate(tariff.effectiveRate(id === 'semiStart' ? 'semi' : 'peak')) }),
+    icon: id.startsWith('cold') ? 'cold' : 'peak',
+  }
+})
 const dispatchReview = shallowRef<DispatchReview | null>(null)
 const missionsCollapsed = ref(false)
 const markersForScreen = computed(() => Object.fromEntries(Object.entries(textCatalog.markers).filter(([id]) =>
@@ -62,19 +86,25 @@ const loaded = loadProgress(level, storage)
 const progress = ref(loaded.progress)
 const recovery = ref(loaded.recovery)
 const audio = createSiteAudio()
-const controller = createGameController(level)
+const devTools = import.meta.env.DEV
+const controller = createGameController(level, { devTools })
 const snapshot = shallowRef(controller.getSnapshot())
 const mission = computed(() => missionProgress(level, snapshot.value))
 const loadHistory = shallowRef(controller.getLoadHistory())
 const demandHistory = shallowRef(controller.getDemandHistory())
+const productionAtEvents = shallowRef<ProductionAtEvents>({ semiStart: 0, peakStart: 0 })
+const objectives = computed(() => screen.value === 'play' && snapshot.value.phase !== 'result'
+  ? dispatchObjectives(level, tariff, snapshot.value, demandHistory.value, productionAtEvents.value)
+  : null)
 const testClock = import.meta.env.DEV && import.meta.env.MODE === 'test'
 const inspection = useInspectionStore()
 const active = computed(() => inspection.selectedId ? site.devices[inspection.selectedId] : null)
 const { guide, practiceAdjusted, showGuide, acceptDevice, recordAdjustment,
-  leavePractice, advanceGuide, finishGuide, skipGuide } = useOperationsGuide({
+  leavePractice, advanceGuide, previousGuide, jumpGuide, finishGuide, skipGuide } = useOperationsGuide({
   currentRatio: () => snapshot.value.devices.C.commandRatio,
   restoreRatio: (ratio) => { controller.dispatch({ type: 'SET_LINE_RATIO', id: 'C', ratio }) },
   clearSelection: () => inspection.select(null),
+  selectPracticeDevice: () => chooseDevice('C'),
   expandMissions: () => { missionsCollapsed.value = false },
 })
 const { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene } = useSiteScene(level, site, {
@@ -82,6 +112,7 @@ const { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScen
   selectedId: () => inspection.selectedId,
   reducedMotion: () => progress.value.settings.reducedMotion,
   snapshot: () => snapshot.value,
+  eventSignal: () => activeEventSignal.value,
   prologueFrame: () => screen.value === 'intro' ? step.value.finalStatePatch : null,
   onPrologueReady: () => { dialogueReady.value = true },
   onContextLost() {
@@ -93,7 +124,6 @@ let clockFrame = 0
 let lastTick: number | undefined
 let chartUpdatedAt = -Infinity
 let interludeTimer: ReturnType<typeof setTimeout> | undefined
-let shiftTimer: ReturnType<typeof setTimeout> | undefined
 
 function clearInterlude() {
   clearTimeout(interludeTimer)
@@ -101,7 +131,6 @@ function clearInterlude() {
 }
 
 function clearShiftNotice() {
-  clearTimeout(shiftTimer)
   shiftNotice.value = null
 }
 
@@ -133,7 +162,7 @@ function clearSave() {
   persist()
 }
 
-function playCue(cue: 'click' | 'warning' | 'complete') {
+function playCue(cue: 'click' | 'warning' | 'complete' | 'event') {
   audio.play(cue, progress.value.settings.volume)
 }
 
@@ -150,9 +179,11 @@ function command(action: Parameters<typeof controller.dispatch>[0]) {
   if (action.type === 'RESUME') {
     if (interlude.value || (guide.value && guide.value !== 'start')) return
     if (guide.value === 'start') finishGuide()
-    clearShiftNotice()
   }
-  if (controller.dispatch(action)) playCue('click')
+  if (controller.dispatch(action)) {
+    if (action.type === 'RESUME') clearShiftNotice()
+    playCue('click')
+  }
 }
 
 function showStep(index: number) {
@@ -172,6 +203,7 @@ function showStep(index: number) {
 function startPrologue() {
   playCue('click')
   inspection.select(null)
+  practiceOpen.value = false
   screen.value = 'intro'
   showStep(0)
 }
@@ -194,8 +226,26 @@ function finishPrologue() {
 function nextStep() {
   if (!dialogueReady.value) return
   playCue('click')
+  if (step.value.id === 'S11') {
+    practiceOpen.value = true
+    return
+  }
   if (stepIndex.value + 1 === prologue.length) finishPrologue()
   else showStep(stepIndex.value + 1)
+}
+
+function closePractice(continuePrologue = false) {
+  practiceOpen.value = false
+  playCue('click')
+  if (continuePrologue) showStep(stepIndex.value + 1)
+  else nextTick(() => document.getElementById('prologue-title')?.focus({ preventScroll: true }))
+}
+
+function jumpPrologue(page: number) {
+  if (!devTools || screen.value !== 'intro' || !Number.isInteger(page) || page < 1 || page > prologue.length) return
+  if (page === stepIndex.value + 1 && !practiceOpen.value) return
+  practiceOpen.value = false
+  showStep(page - 1)
 }
 
 function previousStep() {
@@ -208,6 +258,7 @@ function showMenu() {
   controller.dispatch({ type: 'PAUSE' })
   finishGuide()
   screen.value = 'menu'
+  uncollectedReward.value = 0
   clearInterlude()
   clearShiftNotice()
   engine.value?.present(null, undefined, true)
@@ -215,13 +266,14 @@ function showMenu() {
 
 function startClock() {
   if (!clockFrame && !testClock && snapshot.value.phase === 'running') {
+    lastTick ??= performance.now()
     clockFrame = requestAnimationFrame(tickClock)
   }
 }
 
 function tickClock(time: number) {
   clockFrame = 0
-  const elapsed = lastTick === undefined ? 0 : Math.min(0.25, (time - lastTick) / 1000)
+  const elapsed = lastTick === undefined ? 0 : Math.max(0, (time - lastTick) / 1000)
   lastTick = time
   controller.advance(elapsed)
   startClock()
@@ -247,6 +299,9 @@ function enterLevel() {
   screen.value = 'play'
   clearShiftNotice()
   dispatchReview.value = null
+  eventResults.value = []
+  uncollectedReward.value = 0
+  productionAtEvents.value = { semiStart: 0, peakStart: 0 }
   engine.value?.present(null, undefined, true)
   controller.dispatch({ type: 'RETRY' })
   playInterlude('entry')
@@ -292,17 +347,24 @@ function updateChartHistory(next: GameSnapshot, previous: GameSnapshot) {
 }
 
 function notifyEvents(next: GameSnapshot, previous: GameSnapshot) {
-  if (next.events.length > previous.events.length &&
-    ['coldWarn', 'peakWarn', 'closingWarn'].includes(next.events.at(-1)?.id ?? '')) playCue('warning')
-  const shift = next.events.length > previous.events.length
-    ? next.events.slice(previous.events.length).reverse().find(({ id }) => id === 'opening' || id === 'closing')
-    : undefined
-  if (shift && (shift.id === 'opening' || shift.id === 'closing')) {
-    clearShiftNotice()
-    shiftNotice.value = { id: shift.id, minute: shift.minute }
-    playCue(shift.id === 'opening' ? 'complete' : 'warning')
-    if (next.pauseReason !== 'opening') shiftTimer = setTimeout(clearShiftNotice, 3700)
+  const recent = next.events.slice(previous.events.length)
+  const event = recent.slice().reverse().find(({ id }) => isChallengeNotice(id))
+  if (!event || !isChallengeNotice(event.id)) {
+    if (recent.some(({ id }) => id === 'coldWarn' || id === 'peakWarn' || id === 'closingWarn')) playCue('warning')
+    return
   }
+  clearShiftNotice()
+  if (event.id === 'opening') chartCollapsed.value = true
+  if (event.id === 'semiStart' || event.id === 'peakStart') {
+    productionAtEvents.value = { ...productionAtEvents.value, [event.id]: next.production.produced.C ?? 0 }
+  }
+  const signal = eventSignalFor(event.id)
+  const devices = event.id === 'opening' || event.id === 'closing'
+    ? signal.devices.filter(id => previous.devices[id]?.actualKW !== next.devices[id]?.actualKW)
+    : signal.devices
+  shiftNotice.value = { id: event.id, minute: event.minute, signal: { ...signal, devices } }
+  const major = event.id === 'coldUp' || event.id === 'peakStart' || event.id === 'semiStart'
+  playCue(major ? 'event' : event.id === 'opening' ? 'complete' : 'warning')
 }
 
 function settleDay(next: GameSnapshot) {
@@ -310,7 +372,11 @@ function settleDay(next: GameSnapshot) {
   inspection.select(null)
   clearShiftNotice()
   dispatchReview.value = reviewDispatch(level, tariff, controller.getReplay())
-  const result = evaluateDay(level, next)
+  eventResults.value = scoreEventChallenges(level, tariff, next.production, controller.getDemandHistory(), dispatchReview.value)
+  const earned = eventResults.value.reduce((sum, row) => sum + row.points, 0)
+  uncollectedReward.value = earned
+  progress.value.rewardPoints += earned
+  const result = evaluateDay(level, next, eventResults.value.every(({ completion }) => completion === 100))
   if (result.passed) {
     progress.value.unlocked = true
     const { best } = progress.value
@@ -318,8 +384,8 @@ function settleDay(next: GameSnapshot) {
     if (result.score !== null && (!best || result.score > best.score || (result.score === best.score && profit > best.profit))) {
       progress.value.best = { score: result.score, profit }
     }
-    persist()
   }
+  if (result.passed || earned > 0) persist()
   playInterlude('results')
 }
 
@@ -358,17 +424,18 @@ onUnmounted(() => {
 
 <template>
   <main class="game-shell" :class="{ 'reduce-ui-motion': progress.settings.reducedMotion }">
-    <LevelHeader :level="level" :snapshot="snapshot" :screen="screen"
+    <LevelHeader :level="level" :snapshot="snapshot" :screen="screen" :reward-points="progress.rewardPoints - uncollectedReward" :available-speeds="controller.availableSpeeds"
       :starting="interlude === 'entry' || (guide !== null && guide !== 'start')"
       :guide-start="guide === 'start'" @command="command" @menu="showMenu" />
     <section class="stage" :aria-label="copy.sceneLabel"
-      :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play', 'has-device-detail': active }" :data-guide="guide">
+      :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play', 'has-device-detail': active }" :data-guide="guide" :data-event-tone="activeEventSignal?.tone">
       <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" :aria-label="copy.canvasLabel" />
       <div v-if="screen === 'play' && snapshot.tariff.period && snapshot.tariff.effectiveRateNTDPerKWh !== null"
-        class="tariff-chip card" :title="copy.tariffHint">
+        class="tariff-chip card" :class="{ 'tariff-event-signal': activeEventSignal?.tone === 'peak' || activeEventSignal?.tone === 'semi' }" :title="copy.tariffHint">
         <span :class="'period-' + snapshot.tariff.period">{{ periodNames[snapshot.tariff.period] }}</span>
         <span>NT$ {{ formatRate(snapshot.tariff.effectiveRateNTDPerKWh) }} / kWh</span>
       </div>
+      <div v-if="activeEventSignal && shiftNotice" :key="shiftNotice.id" class="event-screen-signal" aria-hidden="true"></div>
       <div v-show="!sceneError && screen !== 'menu' && snapshot.phase !== 'result'" class="marker-layer">
         <div
           v-for="(label, id) in markersForScreen" :key="id"
@@ -380,6 +447,7 @@ onUnmounted(() => {
               'is-selected': inspection.selectedId === id, 'line-pin': site.devices[id].kind === 'flexLoad',
               'landmark-pin': id === 'boundary' || id === 'pcc',
               'guided-control': guide === 'select' && id === 'C',
+              'event-device-signal': activeEventSignal?.devices.includes(id),
               'is-tutorial-focus': screen === 'intro' && (step.finalStatePatch.highlight.includes(id) ||
                 (!step.finalStatePatch.highlight.length && step.finalStatePatch.focus?.device === id)),
             }"
@@ -427,11 +495,15 @@ onUnmounted(() => {
       <DeviceDetail v-if="screen === 'play' && active && inspection.selectedId && snapshot.phase !== 'result'"
         :key="inspection.selectedId" :id="inspection.selectedId" :device="active"
         :level="level" :snapshot="snapshot" :tariff="tariff" @close="closeDetail" @adjust="adjust"
-      />
+      >
+        <template #objectives>
+          <PhaseObjectives v-if="objectives" :objectives="objectives" class="detail-objectives" />
+        </template>
+      </DeviceDetail>
       <DaySummary v-if="screen === 'play' && snapshot.phase === 'result' && !interlude && dispatchReview"
         :level="level" :snapshot="snapshot" :tariff="tariff" :forecast="forecast" :load="loadHistory" :demand="demandHistory"
-        :review="dispatchReview"
-        @retry="enterLevel" @menu="showMenu"
+        :review="dispatchReview" :event-results="eventResults" :reduced-motion="progress.settings.reducedMotion"
+        @retry="enterLevel" @menu="showMenu" @points-collected="uncollectedReward = 0"
       />
 
       <Transition name="chart-card" :css="!progress.settings.reducedMotion">
@@ -440,12 +512,14 @@ onUnmounted(() => {
           class="chart-dock card" :class="{
             'is-centered': screen === 'intro' && step.finalStatePatch.chart === 'load-center',
             'is-collapsed': chartCollapsed && !guide,
+            'has-phase-objectives': objectives,
           }"
           :aria-label="copy.powerChart"
         >
           <button v-if="screen === 'play'" type="button" class="text-button chart-toggle" :aria-expanded="!chartCollapsed || guide === 'demand'"
             :disabled="guide === 'demand'"
             @click="chartCollapsed = !chartCollapsed">{{ copy.powerChart }} <span aria-hidden="true">{{ chartCollapsed ? '+' : '−' }}</span></button>
+          <PhaseObjectives v-if="objectives" :objectives="objectives" />
           <OperationsChart v-if="!chartCollapsed || screen === 'intro' || guide === 'demand'"
             :tariff="tariff" :forecast="forecast.load" :load="loadHistory" :time="snapshot.simSec"
             :current-kw="screen === 'play' ? snapshot.gridKW : undefined"
@@ -456,20 +530,32 @@ onUnmounted(() => {
       </Transition>
       <Transition name="shift-banner">
         <aside v-if="screen === 'play' && shiftNotice && !interlude" class="shift-notice"
-          :class="'shift-' + shiftNotice.id" role="status" :key="shiftNotice.id">
-          <time>{{ formatGameTime(shiftNotice.minute * 60) }}</time>
-          <div>
-            <strong>{{ shiftNotice.id === 'opening' ? copy.opening : copy.closing }}</strong>
-            <span>{{ shiftNotice.id === 'opening'
-              ? snapshot.pauseReason === 'opening' ? copy.openingPaused : copy.openingNormal
-              : copy.closingDescription }}</span>
+          :class="['shift-' + shiftNotice.id, { 'event-notice': alertCopy, 'event-cold': alertCopy?.icon === 'cold' }]"
+          :key="shiftNotice.id">
+          <svg v-if="alertCopy" class="event-notice-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path v-if="alertCopy.icon === 'cold'" d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.8 10.5l4.1-1.1L6.8 5.3m10.4 13.4-1.1-4.1 4.1-1.1M3.8 13.5l4.1 1.1-1.1 4.1M17.2 5.3l-1.1 4.1 4.1 1.1" />
+            <path v-else d="m13.5 2-9 12h6L10 22l9.5-12h-6l.5-8z" />
+          </svg>
+          <time v-else>{{ formatGameTime(shiftNotice.minute * 60) }}</time>
+          <div class="event-notice-content">
+            <div class="event-notice-meta">
+              <b v-if="alertCopy">{{ alertCopy.tag }}</b>
+              <time v-if="alertCopy">{{ formatGameTime(shiftNotice.minute * 60) }}</time>
+              <span v-if="snapshot.pauseReason === 'event'" class="event-pause-tag">
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2h3v8H2zm5 0h3v8H7z" /></svg>{{ eventCopy.paused }}
+              </span>
+            </div>
+            <div role="status">
+              <strong>{{ alertCopy?.title ?? (shiftNotice.id === 'opening' ? copy.opening : copy.closing) }}</strong>
+              <span>{{ alertCopy?.detail ?? (shiftNotice.id === 'opening' ? copy.openingNormal : copy.closingDescription) }}</span>
+            </div>
           </div>
         </aside>
       </Transition>
       <div v-if="guide" class="guide-shade" aria-hidden="true"></div>
       <OperationsGuide v-if="guide" :step="guide"
         :adjusted="practiceAdjusted" :level="level" :tariff="tariff"
-        @next="advanceGuide" @select="chooseDevice('C')" @skip="skipGuide" />
+        @previous="previousGuide" @next="advanceGuide" @select="chooseDevice('C')" @skip="skipGuide" @jump="devTools && jumpGuide($event)" />
       <Transition name="interlude">
         <LevelInterlude v-if="screen === 'play' && interlude" :key="interlude" :kind="interlude" :title="level.title"
           :reduced-motion="progress.settings.reducedMotion" />
@@ -484,9 +570,15 @@ onUnmounted(() => {
           {{ copy.resetCamera }}
         </button>
       </div>
-      <PrologueDialogue v-if="screen === 'intro'" :step="step" :index="stepIndex" :total="prologue.length" :ready="dialogueReady"
+      <DispatchPractice v-if="screen === 'intro' && practiceOpen" :capacity="tariff.contractKW"
+        @previous="closePractice()" @next="closePractice(true)">
+        <template v-if="DevStepJump" #tools>
+          <DevStepJump :current="stepIndex + 1" :total="prologue.length" @jump="jumpPrologue" />
+        </template>
+      </DispatchPractice>
+      <PrologueDialogue v-else-if="screen === 'intro'" :step="step" :index="stepIndex" :total="prologue.length" :ready="dialogueReady"
         :level="level" :tariff="tariff"
-        @previous="previousStep" @next="nextStep" @skip="finishPrologue" />
+        @previous="previousStep" @next="nextStep" @skip="finishPrologue" @jump="jumpPrologue" />
       <MainMenu v-if="screen === 'menu'" :level="level" :progress="progress" :recovery="recovery"
         @begin="openLevel" @prologue="startPrologue" @settings="updateSettings" @clear-save="clearSave" />
     </section>

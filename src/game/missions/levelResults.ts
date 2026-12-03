@@ -27,7 +27,7 @@ export function missionProgress(level: LevelConfig, snapshot: SimulationSnapshot
   return { totalGap, targets, remainingSeconds: level.durationGameSeconds - snapshot.simSec }
 }
 
-export function evaluateDay(level: LevelConfig, snapshot: SimulationSnapshot) {
+export function evaluateDay(level: LevelConfig, snapshot: SimulationSnapshot, allEventsCompleted = true) {
   const progress = missionProgress(level, snapshot)
   const tolerance = level.scoring.tolerance
   const missedTotal = progress.totalGap > tolerance
@@ -37,9 +37,10 @@ export function evaluateDay(level: LevelConfig, snapshot: SimulationSnapshot) {
   const fixture = referenceFor(level)
   const baseline = fixture?.baseline.profit
   const best = fixture?.reference.profit
+  const scoreCap = allEventsCompleted ? 100 : 99.99
   const score = passed && baseline !== undefined && best !== undefined
-    ? Math.floor(Math.min(100, Math.max(0, (snapshot.billing.estimatedDailyNetNTD - baseline) / (best - baseline) * 100) +
-      level.scoring.tolerance) * 100) / 100
+    ? Math.min(scoreCap, Math.floor(Math.max(0, (snapshot.billing.estimatedDailyNetNTD - baseline) / (best - baseline) * 100 +
+      level.scoring.tolerance) * 100) / 100)
     : null
   const grade = score === null ? null : Object.entries(level.scoring.grades)
     .sort(([, a], [, b]) => b - a).find(([, minimum]) => score >= minimum)?.[0] ?? null

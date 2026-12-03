@@ -68,10 +68,14 @@ const steps: Record<keyof typeof lines, Step> = {
 
 export function createPrologue(level: LevelConfig, deviceIds: readonly string[]) {
   const lineA = level.lines.find(({ id }) => id === 'A')
+  const lineC = level.lines.find(({ id }) => id === 'C')
   const cold = level.fixedLoads.find(({ id }) => id === 'cold')
   const base = level.fixedLoads.find(({ id }) => id === 'base')
   const coldPeak = cold?.profile.find(([, , power]) => power > cold.ratedKW)
   const premium = lineA?.marginOverrides?.[0]
+  const contract = level.tariff.contractKW.regular
+  const overageThreshold = contract * level.tariff.overageThresholdRatio
+  const exampleUpper = 8
   const timeAt = (minute?: number) => minute === undefined ? '—' : formatGameTime(minute * 60)
   const values = {
     shiftStart: timeAt(lineA?.startMinute),
@@ -80,18 +84,21 @@ export function createPrologue(level: LevelConfig, deviceIds: readonly string[])
     coldEnd: timeAt(coldPeak?.[1]),
     coldPower: formatPower(cold?.ratedKW ?? 0),
     coldPeak: formatPower(coldPeak?.[2] ?? 0),
-    coldIncrease: formatPower(coldPeak ? coldPeak[2] - (cold?.ratedKW ?? 0) : 0),
     basePower: formatPower(base?.ratedKW ?? 0),
     nightPower: formatPower((cold?.ratedKW ?? 0) + (base?.ratedKW ?? 0)),
-    baseEnergy: formatUnits(base?.profile.reduce((total, [start, end, power]) => total + power * (end - start) / 60, 0) ?? 0),
     ratedPower: formatPower(lineA?.ratedKW ?? 0),
     halfPower: formatPower((lineA?.ratedKW ?? 0) / 2),
     fullProduction: formatUnits(lineA?.unitsPerHour ?? 0),
     halfProduction: formatUnits((lineA?.unitsPerHour ?? 0) / 2),
     premiumStart: timeAt(premium?.[0]),
     premiumEnd: timeAt(premium?.[1]),
-    contract: level.tariff.contractKW.regular,
-    year: level.date.slice(0, 4),
+    orderEnd: timeAt(lineC?.endMinute),
+    orderRate: formatUnits(lineC?.unitsPerHour ?? 0),
+    orderExampleUnits: formatUnits(2 * (lineC?.unitsPerHour ?? 0)),
+    overageExampleDemand: formatPower(contract + overageThreshold + exampleUpper),
+    overageExampleExcess: formatPower(overageThreshold + exampleUpper),
+    overageThreshold: formatPower(overageThreshold),
+    overageExampleUpper: formatPower(exampleUpper),
   }
   const models = new Set<string>()
   const markers = new Set<string>()

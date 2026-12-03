@@ -8,6 +8,11 @@ import type { Tariff } from '../../simulation/economics'
 const copy = textCatalog.illustrations
 
 const { visual, level, tariff } = defineProps<{ visual: string; level: LevelConfig; tariff: Tariff }>()
+const responseProfiles = [
+  { label: copy.beforeReduction, power: 165 },
+  { label: copy.afterReduction, power: 135 },
+].map(({ label, power }) => ({ label, power, average: (power * 5 + 105 * 10) / 15 }))
+const responseY = (power: number) => 64 * (1 - power / 180)
 const load = computed(() => level.fixedLoads.find(({ id }) => id === visual))
 const activePeriods = computed(() => [...new Set(tariff.schedule.map(({ period }) => period))])
 const contractPlotY = Math.max(0, 62 - tariff.contractKW * 0.38)
@@ -111,6 +116,33 @@ const metrics = computed(() => {
       </li>
     </ol>
     <p class="lesson-savings">{{ copy.costSavings }} <strong>NT$ {{ formatMoney(shiftExample[0].cost - shiftExample[1].cost) }}</strong></p>
+  </figure>
+  <figure v-else-if="visual === 'demand-response'" class="lesson-graphic demand-response-example">
+    <figcaption>{{ copy.responseExample }}</figcaption>
+    <div class="response-profiles">
+      <div v-for="profile in responseProfiles" :key="profile.label" class="response-panel">
+        <strong>{{ profile.label }}</strong>
+        <svg class="demand-plot" viewBox="0 0 150 64" preserveAspectRatio="none" aria-hidden="true">
+          <rect x="0" :y="responseY(profile.power)" width="50" :height="64 - responseY(profile.power)" class="response-peak" />
+          <rect x="50" :y="responseY(105)" width="100" :height="64 - responseY(105)" class="response-rest" />
+          <line x1="0" x2="150" :y1="responseY(tariff.contractKW)" :y2="responseY(tariff.contractKW)" class="response-contract" />
+        </svg>
+        <div class="response-axis" aria-hidden="true"><span>0</span><span>5</span><span>15</span></div>
+        <small>{{ copy.minutesAxis }}<br />{{ profile.power }} kW × 5 min<br />105 kW × 10 min</small>
+      </div>
+    </div>
+    <div class="response-panel response-comparison">
+      <strong>{{ copy.demandComparison }}</strong>
+      <div class="response-row" v-for="profile in responseProfiles" :key="profile.label">
+        <span>{{ profile.label }}</span>
+        <div class="response-bar" aria-hidden="true">
+          <span :style="{ width: profile.average / 180 * 100 + '%' }"></span>
+          <i :style="{ left: tariff.contractKW / 180 * 100 + '%' }"></i>
+        </div>
+        <b>{{ profile.average }} kW</b>
+      </div>
+      <small><i class="response-contract-key" aria-hidden="true"></i>{{ tariff.contractKW }} {{ copy.contractCapacity }}</small>
+    </div>
   </figure>
   <figure v-else-if="visual === 'demand'" class="lesson-graphic demand-example">
     <figcaption>{{ copy.demandExample }}</figcaption>

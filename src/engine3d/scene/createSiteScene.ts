@@ -6,6 +6,8 @@ import {
 import type { Site, SiteDevice } from '../../content/devices/site'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { PrologueFrame } from '../../content/dialogues/prologue'
+import type { EventSignal } from '../../game/events/eventPresentation'
+import { createEventBeacons } from '../animation/eventBeacons'
 import { createEnergyNetwork } from '../animation/energyNetwork'
 import { SiteCamera } from '../camera/SiteCamera'
 import { bindSitePointer } from '../interaction/sitePointer'
@@ -76,7 +78,8 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
   const primitives = createPrimitives(softwareRendering)
   const terrain = createTerrain(primitives)
   const network = createEnergyNetwork(site, level.tariff.contractKW.regular)
-  scene.add(terrain, network.root)
+  const beacons = createEventBeacons()
+  scene.add(terrain, network.root, beacons.root)
 
   let width = 0
   let height = 0
@@ -191,8 +194,9 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
         animation.elapsed += (electrical && ratio > 0 ? 0.65 + ratio : ratio) * seconds * speed
         animation.update(animation.elapsed, ratio)
       }
+      const signaling = beacons.update(time, reducedMotion || motion.matches)
       draw(camera.camera)
-      if (speed || transition) invalidate()
+      if (speed || transition || signaling) invalidate()
     })
   }
 
@@ -313,6 +317,16 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
     present,
     setReducedMotion(value: boolean) {
       reducedMotion = value
+      invalidate()
+    },
+    setEventSignal(signal: EventSignal | null) {
+      beacons.set(signal, (id) => {
+        const point = positions[id]
+        const size = site.devices[id] && hitSizes[site.devices[id].kind]
+        if (!point || !size) return
+        const [x, z] = point
+        return { x, z, radius: Math.hypot(size[0], size[2]) / 2 + 0.25 }
+      })
       invalidate()
     },
     setReadings(next: SceneReadings) {
