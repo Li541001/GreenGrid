@@ -124,7 +124,7 @@ describe('game clock, dispatch and events', () => {
 
   it('settles 24:00 once with the proper real duration and identical replay metrics at every speed', () => {
     const level = loadLevel01()
-    const runs = [[1, 86400], [20, 4320], [60, 1440], [300, 288], [1800, 48]]
+    const runs = [[1, 86400], [20, 4320], [60, 1440], [300, 288], [900, 96], [1800, 48]]
     const results = runs.map(([speed, duration]) => {
       const game = createGameController(level, { pauseAtEvents: false, devTools: speed === 1800 })
       game.dispatch({ type: 'SET_SPEED', ratio: speed })

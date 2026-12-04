@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import textCatalog from '../content/text/zh-TW/level-01.json'
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { formatCopy, formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
 import OperationsChart from '../components/charts/OperationsChart.vue'
 import OperationsGuide from '../components/dialogue/OperationsGuide.vue'
 import PrologueDialogue from '../components/dialogue/PrologueDialogue.vue'
 import { DevStepJump } from '../components/dialogue/developmentTools'
 import DispatchPractice from '../components/dialogue/DispatchPractice.vue'
+import EventNotice from '../components/hud/EventNotice.vue'
 import EventsFeed from '../components/hud/EventsFeed.vue'
 import LevelInterlude from '../components/hud/LevelInterlude.vue'
 import DaySummary from '../components/panels/DaySummary.vue'
@@ -20,7 +21,7 @@ import type { LevelConfig } from '../content/levels/schema'
 import { createGameController } from '../game/controller/gameController'
 import type { GameSnapshot } from '../game/controller/gameController'
 import { buildBaselineForecast } from '../game/missions/forecast'
-import { reviewDispatch } from '../game/missions/dispatchReview'
+import { referenceEventTargets, reviewDispatch } from '../game/missions/dispatchReview'
 import type { DispatchReview } from '../game/missions/dispatchReview'
 import { isChallengeNotice, scoreEventChallenges } from '../game/missions/eventChallenges'
 import { dispatchObjectives } from '../game/missions/dispatchObjectives'
@@ -54,6 +55,7 @@ const step = computed(() => prologue[stepIndex.value])
 const dialogueReady = ref(false)
 const practiceOpen = ref(false)
 const tariff = createTariff(level)
+const eventTargets = computed(() => referenceEventTargets(level, tariff))
 const forecast = computed(() => buildBaselineForecast(level))
 const compactLayout = window.matchMedia('(max-width: 720px), (max-width: 1024px) and (orientation: portrait)')
 const chartCollapsed = ref(false)
@@ -62,19 +64,13 @@ const shiftNotice = shallowRef<{ id: ChallengeId; minute: number; signal: EventS
 const activeEventSignal = computed(() => shiftNotice.value?.signal ?? null)
 const eventResults = shallowRef<EventChallengeResult[]>([])
 const uncollectedReward = ref(0)
-const eventCopy = textCatalog.eventChallenges
-const alertCopy = computed(() => {
-  const id = shiftNotice.value?.id
-  if (!id || id === 'opening' || id === 'closing') return null
-  const alert = eventCopy.alerts[id]
-  return {
-    ...alert,
-    detail: formatCopy(alert.detail, { rate: formatRate(tariff.effectiveRate(id === 'semiStart' ? 'semi' : 'peak')) }),
-    icon: id.startsWith('cold') ? 'cold' : 'peak',
-  }
-})
 const dispatchReview = shallowRef<DispatchReview | null>(null)
 const missionsCollapsed = ref(false)
+const missionTab = ref<'phase' | 'day'>('day')
+const missionTabs = [
+  { id: 'day', label: copy.dayMissionTab },
+  { id: 'phase', label: copy.phaseMissionTab },
+] as const
 const markersForScreen = computed(() => Object.fromEntries(Object.entries(textCatalog.markers).filter(([id]) =>
   site.devices[id] && (screen.value === 'intro' || (id !== 'boundary' && id !== 'pcc')),
 )))
@@ -94,18 +90,26 @@ const loadHistory = shallowRef(controller.getLoadHistory())
 const demandHistory = shallowRef(controller.getDemandHistory())
 const productionAtEvents = shallowRef<ProductionAtEvents>({ semiStart: 0, peakStart: 0 })
 const objectives = computed(() => screen.value === 'play' && snapshot.value.phase !== 'result'
-  ? dispatchObjectives(level, tariff, snapshot.value, demandHistory.value, productionAtEvents.value)
+  ? dispatchObjectives(level, tariff, snapshot.value, demandHistory.value, productionAtEvents.value, eventTargets.value)
   : null)
+watch(() => objectives.value?.stage, (stage) => {
+  missionTab.value = stage ? 'phase' : 'day'
+  if (stage) missionsCollapsed.value = false
+})
 const testClock = import.meta.env.DEV && import.meta.env.MODE === 'test'
 const inspection = useInspectionStore()
 const active = computed(() => inspection.selectedId ? site.devices[inspection.selectedId] : null)
+const showDaySummary = computed(() => screen.value === 'play' && snapshot.value.phase === 'result' && !interlude.value)
 const { guide, practiceAdjusted, showGuide, acceptDevice, recordAdjustment,
   leavePractice, advanceGuide, previousGuide, jumpGuide, finishGuide, skipGuide } = useOperationsGuide({
   currentRatio: () => snapshot.value.devices.C.commandRatio,
   restoreRatio: (ratio) => { controller.dispatch({ type: 'SET_LINE_RATIO', id: 'C', ratio }) },
   clearSelection: () => inspection.select(null),
   selectPracticeDevice: () => chooseDevice('C'),
-  expandMissions: () => { missionsCollapsed.value = false },
+  expandMissions: (tab) => {
+    missionTab.value = tab
+    missionsCollapsed.value = false
+  },
 })
 const { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene } = useSiteScene(level, site, {
   selectDevice: chooseDevice,
@@ -293,6 +297,23 @@ function adjust(id: string, ratio: number) {
   if (changed) recordAdjustment(id, ratio)
 }
 
+function selectMissionTab(tab: typeof missionTab.value) {
+  missionTab.value = tab
+  missionsCollapsed.value = false
+}
+
+function onMissionTabsKeydown(event: KeyboardEvent) {
+  let tab: typeof missionTab.value
+  if (event.key === 'Home') tab = 'day'
+  else if (event.key === 'End') tab = 'phase'
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    tab = event.target === document.getElementById('mission-tab-phase') ? 'day' : 'phase'
+  } else return
+  event.preventDefault()
+  selectMissionTab(tab)
+  document.getElementById('mission-tab-' + tab)?.focus()
+}
+
 function enterLevel() {
   chartCollapsed.value = compactLayout.matches
   finishGuide()
@@ -354,7 +375,6 @@ function notifyEvents(next: GameSnapshot, previous: GameSnapshot) {
     return
   }
   clearShiftNotice()
-  if (event.id === 'opening') chartCollapsed.value = true
   if (event.id === 'semiStart' || event.id === 'peakStart') {
     productionAtEvents.value = { ...productionAtEvents.value, [event.id]: next.production.produced.C ?? 0 }
   }
@@ -372,7 +392,7 @@ function settleDay(next: GameSnapshot) {
   inspection.select(null)
   clearShiftNotice()
   dispatchReview.value = reviewDispatch(level, tariff, controller.getReplay())
-  eventResults.value = scoreEventChallenges(level, tariff, next.production, controller.getDemandHistory(), dispatchReview.value)
+  eventResults.value = scoreEventChallenges(level, tariff, eventTargets.value, next, controller.getDemandHistory(), dispatchReview.value)
   const earned = eventResults.value.reduce((sum, row) => sum + row.points, 0)
   uncollectedReward.value = earned
   progress.value.rewardPoints += earned
@@ -387,6 +407,10 @@ function settleDay(next: GameSnapshot) {
   }
   if (result.passed || earned > 0) persist()
   playInterlude('results')
+}
+
+function receiveEventPoints(points: number) {
+  uncollectedReward.value = Math.max(0, uncollectedReward.value - points)
 }
 
 const unsubscribe = controller.subscribe((next) => {
@@ -426,7 +450,7 @@ onUnmounted(() => {
   <main class="game-shell" :class="{ 'reduce-ui-motion': progress.settings.reducedMotion }">
     <LevelHeader :level="level" :snapshot="snapshot" :screen="screen" :reward-points="progress.rewardPoints - uncollectedReward" :available-speeds="controller.availableSpeeds"
       :starting="interlude === 'entry' || (guide !== null && guide !== 'start')"
-      :guide-start="guide === 'start'" @command="command" @menu="showMenu" />
+      :guide-start="guide === 'start'" :reduced-motion="progress.settings.reducedMotion" @command="command" @menu="showMenu" />
     <section class="stage" :aria-label="copy.sceneLabel"
       :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play', 'has-device-detail': active }" :data-guide="guide" :data-event-tone="activeEventSignal?.tone">
       <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" :aria-label="copy.canvasLabel" />
@@ -466,10 +490,16 @@ onUnmounted(() => {
       </div>
 
       <section v-if="screen === 'play' && snapshot.phase !== 'result'" class="mission">
-        <div class="mission-panel card" :class="{ 'guided-control': guide === 'tasks' }">
+        <div class="mission-panel card" :class="{ 'guided-control': guide === 'tasks' || guide === 'events' }">
           <button type="button" class="text-button mission-toggle" :aria-expanded="!missionsCollapsed"
             @click="missionsCollapsed = !missionsCollapsed">{{ copy.missionTitle }} <span aria-hidden="true">{{ missionsCollapsed ? '+' : '−' }}</span></button>
-          <template v-if="!missionsCollapsed">
+          <div class="mission-tabs" role="tablist" :aria-label="copy.missionTitle" @keydown="onMissionTabsKeydown">
+            <button v-for="tab in missionTabs" :id="'mission-tab-' + tab.id" :key="tab.id" type="button" role="tab"
+              :aria-controls="'mission-tabpanel-' + tab.id" :aria-selected="missionTab === tab.id"
+              :tabindex="missionTab === tab.id ? 0 : -1" @click="selectMissionTab(tab.id)">{{ tab.label }}</button>
+          </div>
+          <div v-show="!missionsCollapsed && missionTab === 'day'" id="mission-tabpanel-day" role="tabpanel"
+            aria-labelledby="mission-tab-day" tabindex="0">
             <dl class="mission-goals">
               <div><dt>{{ copy.minimumProduction }}</dt><dd>{{ formatUnits(snapshot.production.totalUnits) }} <small>/ {{ formatUnits(level.objectives.minTotalUnits) }}</small></dd></div>
               <div v-for="target in mission.targets" :key="target.id"><dt>{{ target.id }} {{ copy.orderTarget }}</dt>
@@ -478,7 +508,12 @@ onUnmounted(() => {
               <div><dt>{{ copy.timeRemaining }}</dt><dd>{{ formatGameTime(mission.remainingSeconds) }}</dd></div>
             </dl>
             <p class="mission-note">{{ copy.missionScoring }}</p>
-          </template>
+          </div>
+          <div v-show="!missionsCollapsed && missionTab === 'phase'" id="mission-tabpanel-phase" role="tabpanel"
+            aria-labelledby="mission-tab-phase" tabindex="0">
+            <PhaseObjectives v-if="objectives" :key="objectives.stage" :objectives="objectives" />
+            <p v-else class="mission-note">{{ copy.noPhaseMission }}</p>
+          </div>
         </div>
         <p class="site-event" v-if="snapshot.pauseReason === 'hidden'" role="status">{{ copy.backgroundPaused }}</p>
         <EventsFeed :events="snapshot.events" :mission="mission" />
@@ -494,16 +529,13 @@ onUnmounted(() => {
 
       <DeviceDetail v-if="screen === 'play' && active && inspection.selectedId && snapshot.phase !== 'result'"
         :key="inspection.selectedId" :id="inspection.selectedId" :device="active"
-        :level="level" :snapshot="snapshot" :tariff="tariff" @close="closeDetail" @adjust="adjust"
-      >
-        <template #objectives>
-          <PhaseObjectives v-if="objectives" :objectives="objectives" class="detail-objectives" />
-        </template>
-      </DeviceDetail>
-      <DaySummary v-if="screen === 'play' && snapshot.phase === 'result' && !interlude && dispatchReview"
+        :level="level" :snapshot="snapshot" @close="closeDetail" @adjust="adjust"
+      />
+      <div v-if="showDaySummary" class="summary-backdrop" aria-hidden="true"></div>
+      <DaySummary v-if="showDaySummary && dispatchReview"
         :level="level" :snapshot="snapshot" :tariff="tariff" :forecast="forecast" :load="loadHistory" :demand="demandHistory"
         :review="dispatchReview" :event-results="eventResults" :reduced-motion="progress.settings.reducedMotion"
-        @retry="enterLevel" @menu="showMenu" @points-collected="uncollectedReward = 0"
+        @retry="enterLevel" @menu="showMenu" @points-arrived="receiveEventPoints" @points-collected="uncollectedReward = 0"
       />
 
       <Transition name="chart-card" :css="!progress.settings.reducedMotion">
@@ -512,14 +544,12 @@ onUnmounted(() => {
           class="chart-dock card" :class="{
             'is-centered': screen === 'intro' && step.finalStatePatch.chart === 'load-center',
             'is-collapsed': chartCollapsed && !guide,
-            'has-phase-objectives': objectives,
           }"
           :aria-label="copy.powerChart"
         >
           <button v-if="screen === 'play'" type="button" class="text-button chart-toggle" :aria-expanded="!chartCollapsed || guide === 'demand'"
             :disabled="guide === 'demand'"
             @click="chartCollapsed = !chartCollapsed">{{ copy.powerChart }} <span aria-hidden="true">{{ chartCollapsed ? '+' : '−' }}</span></button>
-          <PhaseObjectives v-if="objectives" :objectives="objectives" />
           <OperationsChart v-if="!chartCollapsed || screen === 'intro' || guide === 'demand'"
             :tariff="tariff" :forecast="forecast.load" :load="loadHistory" :time="snapshot.simSec"
             :current-kw="screen === 'play' ? snapshot.gridKW : undefined"
@@ -528,29 +558,10 @@ onUnmounted(() => {
           />
         </section>
       </Transition>
-      <Transition name="shift-banner">
-        <aside v-if="screen === 'play' && shiftNotice && !interlude" class="shift-notice"
-          :class="['shift-' + shiftNotice.id, { 'event-notice': alertCopy, 'event-cold': alertCopy?.icon === 'cold' }]"
-          :key="shiftNotice.id">
-          <svg v-if="alertCopy" class="event-notice-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path v-if="alertCopy.icon === 'cold'" d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.8 10.5l4.1-1.1L6.8 5.3m10.4 13.4-1.1-4.1 4.1-1.1M3.8 13.5l4.1 1.1-1.1 4.1M17.2 5.3l-1.1 4.1 4.1 1.1" />
-            <path v-else d="m13.5 2-9 12h6L10 22l9.5-12h-6l.5-8z" />
-          </svg>
-          <time v-else>{{ formatGameTime(shiftNotice.minute * 60) }}</time>
-          <div class="event-notice-content">
-            <div class="event-notice-meta">
-              <b v-if="alertCopy">{{ alertCopy.tag }}</b>
-              <time v-if="alertCopy">{{ formatGameTime(shiftNotice.minute * 60) }}</time>
-              <span v-if="snapshot.pauseReason === 'event'" class="event-pause-tag">
-                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2h3v8H2zm5 0h3v8H7z" /></svg>{{ eventCopy.paused }}
-              </span>
-            </div>
-            <div role="status">
-              <strong>{{ alertCopy?.title ?? (shiftNotice.id === 'opening' ? copy.opening : copy.closing) }}</strong>
-              <span>{{ alertCopy?.detail ?? (shiftNotice.id === 'opening' ? copy.openingNormal : copy.closingDescription) }}</span>
-            </div>
-          </div>
-        </aside>
+      <Transition name="shift-banner" :css="!progress.settings.reducedMotion">
+        <EventNotice v-if="screen === 'play' && shiftNotice && !interlude" :key="shiftNotice.id"
+          :id="shiftNotice.id" :minute="shiftNotice.minute" :paused="snapshot.pauseReason === 'event'"
+          :rate="snapshot.tariff.effectiveRateNTDPerKWh" />
       </Transition>
       <div v-if="guide" class="guide-shade" aria-hidden="true"></div>
       <OperationsGuide v-if="guide" :step="guide"
@@ -561,7 +572,6 @@ onUnmounted(() => {
           :reduced-motion="progress.settings.reducedMotion" />
       </Transition>
       <div class="camera-guide" v-if="!sceneError && screen === 'play' && snapshot.phase !== 'result'">
-        <span class="mouse-camera-hint">{{ copy.dragToPan }} <b aria-hidden="true">·</b> <kbd>Ctrl</kbd> {{ copy.wheelHint }}</span>
         <span class="touch-camera-hint">{{ copy.touchCameraHint }}</span>
         <button type="button" class="quiet-button reset-view" @click="engine?.reset()">
           <svg viewBox="0 0 22 22" width="17" height="17" aria-hidden="true">

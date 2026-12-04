@@ -9,7 +9,7 @@
   "date": "2024-06-03",
   "timezone": "Asia/Taipei",
   "durationGameSeconds": 86400,
-  "clock": {"tickGameSeconds": 1, "speeds": [0, 1, 20, 60, 300], "defaultSpeed": 20, "pauseWhenHidden": true},
+  "clock": {"tickGameSeconds": 1, "speeds": [0, 1, 20, 60, 300, 900], "defaultSpeed": 20, "pauseWhenHidden": true},
   "camera": {"type": "orthographic", "elevationDeg": 30, "azimuthDeg": 45, "panOnDrag": true, "zoomRequiresCtrl": true, "rotateEnabled": false, "dragThresholdPx": 5},
   "tariff": {
     "id": "tpc-hv-fixed3-20240401-083",

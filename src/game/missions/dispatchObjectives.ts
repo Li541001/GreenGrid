@@ -2,69 +2,98 @@ import type { LevelConfig } from '../../content/levels/schema'
 import type { Tariff } from '../../simulation/economics'
 import type { DemandWindow } from '../../simulation/economics/demandMeter'
 import type { SimulationSnapshot } from '../../simulation/types'
-import { challengeGoalValues, eventSecond, openingReviewEnd } from './eventChallenges'
+import type { ReferenceEventTargets } from './dispatchReview'
+import { coldDemandWindows, eventSecond } from './eventChallenges'
 
 export interface ProductionAtEvents {
   semiStart: number
   peakStart: number
 }
 
-export function dispatchObjectives(level: LevelConfig, tariff: Tariff, snapshot: SimulationSnapshot,
-  demand: readonly DemandWindow[], startUnits: ProductionAtEvents) {
-  const { simSec, production, gridKW } = snapshot
-  const opening = eventSecond(level, 'opening')
-  const semi = eventSecond(level, 'semiStart')
-  const cold = eventSecond(level, 'coldUp')
-  const coldEnd = eventSecond(level, 'coldDown')
-  const peak = eventSecond(level, 'peakStart')
-  const close = eventSecond(level, 'closing')
-  if (simSec < opening || simSec >= level.durationGameSeconds) return null
+type ObjectiveStatus = 'pending' | 'met' | 'failed'
 
-  const goals = challengeGoalValues(level, tariff)
+export function dispatchPeriod(level: LevelConfig, simSec: number) {
+  const periods = [
+    { stage: 'beforeOpening', from: 0 },
+    { stage: 'opening', from: eventSecond(level, 'opening') },
+    { stage: 'semiStart', from: eventSecond(level, 'semiStart') },
+    { stage: 'coldUp', from: eventSecond(level, 'coldUp') },
+    { stage: 'preparePeak', from: eventSecond(level, 'coldDown') },
+    { stage: 'peakStart', from: eventSecond(level, 'peakStart') },
+    { stage: 'closing', from: eventSecond(level, 'closing') },
+  ] as const
+  const next = periods.findIndex(({ from }) => from > simSec)
+  return next < 0 ? { ...periods[periods.length - 1], until: level.durationGameSeconds }
+    : { ...periods[next - 1], until: periods[next].from }
+}
+
+export function dispatchObjectives(level: LevelConfig, tariff: Tariff, snapshot: SimulationSnapshot,
+  demand: readonly DemandWindow[], startUnits: ProductionAtEvents, goals: ReferenceEventTargets | null) {
+  const { simSec, production, gridKW } = snapshot
+  const { stage, from, until } = dispatchPeriod(level, simSec)
+  if (!goals || stage === 'beforeOpening' || simSec >= level.durationGameSeconds) return null
+
+  const tolerance = level.scoring.tolerance
+  function remainingUnits(line: LevelConfig['lines'][number]) {
+    const seconds = Math.max(0, Math.min(until, line.endMinute * 60) - Math.max(simSec, line.startMinute * 60))
+    return Math.min(line.unitsPerHour * seconds / 3600, production.remainingOrder[line.id] ?? Infinity)
+  }
+  function minimum(actual: number, target: number, available: number) {
+    const status: ObjectiveStatus = actual + tolerance >= target ? 'met'
+      : actual + available + tolerance < target ? 'failed' : 'pending'
+    return { actual, target, status }
+  }
   const order = production.produced.C ?? 0
-  const peakFraction = goals.peakStart.limit / 100
-  const peakOrder = Math.max(0, order - startUnits.peakStart)
-  const maxPeakOrder = startUnits.peakStart * peakFraction / (1 - peakFraction)
+  const orderLine = level.lines.find(({ id }) => id === 'C')
+  const remainingOrder = orderLine ? remainingUnits(orderLine) : 0
+  const remainingTotal = () => level.lines.reduce((sum, line) => sum + remainingUnits(line), 0)
   const windowSeconds = tariff.demandWindowSeconds
   const remainingSeconds = windowSeconds - snapshot.demand.currentElapsedSec
   const remainingKWh = tariff.contractKW * windowSeconds / 3600 - snapshot.demand.currentWindowKWh
   const maxGridKW = Math.max(0, remainingKWh * 3600 / remainingSeconds)
   const fixedKW = level.fixedLoads.reduce((sum, load) => sum + (snapshot.devices[load.id]?.actualKW ?? 0), 0)
-  const canMeetContract = remainingKWh >= -level.scoring.tolerance && fixedKW <= maxGridKW + level.scoring.tolerance
+  const canMeetContract = remainingKWh >= -tolerance && fixedKW <= maxGridKW + tolerance
   const demandAction = {
     remainingSeconds,
     cutKW: Math.max(0, gridKW - maxGridKW),
     canMeetContract,
   }
-  const orderProgress = { actual: order, target: goals.closing.orderTarget }
-  const common = { demandAction, orderProgress }
+  const common = { demandAction, from, until }
 
-  if (simSec < semi) return {
-    ...common, stage: 'opening' as const, from: opening, until: openingReviewEnd(level),
-    totalProgress: { actual: production.totalUnits, target: goals.opening.target },
+  if (stage === 'opening') return {
+    ...common, stage,
+    totalProgress: minimum(production.totalUnits, goals.opening.units, remainingTotal()),
   }
-  if (simSec < cold) return {
-    ...common, stage: 'semiStart' as const, from: semi, until: cold,
-    semiProgress: { actual: Math.max(0, order - startUnits.semiStart), target: goals.semiStart.target },
+  if (stage === 'semiStart') return {
+    ...common, stage,
+    semiProgress: minimum(Math.max(0, order - startUnits.semiStart), goals.semiStart.units, remainingOrder),
   }
-  if (simSec < coldEnd) return {
-    ...common, stage: 'coldUp' as const, from: cold, until: coldEnd,
-    demandTargetKW: goals.coldUp.contract,
-    allowedOverages: 0,
-    overageCount: demand.filter(({ simSec: start, gridKW: kw }) =>
-      start >= cold && start < coldEnd && kw > goals.coldUp.contract + level.scoring.tolerance).length,
+  if (stage === 'coldUp') return {
+    ...common, stage,
+    demandTargetKW: goals.coldUp.maxKW,
+    allowedOverages: goals.coldUp.allowedOverages,
+    overageCount: coldDemandWindows(level, demand)
+      .filter(({ gridKW: kw }) => kw > tariff.contractKW + tolerance).length,
   }
-  if (simSec < peak) return {
-    ...common, stage: 'preparePeak' as const, from: coldEnd, until: peak,
-    prePeakProgress: { actual: order, target: goals.closing.orderTarget * (1 - peakFraction) },
+  if (stage === 'preparePeak') return {
+    ...common, stage,
+    prePeakProgress: minimum(order, goals.peakStart.prePeakUnits, remainingOrder),
   }
-  if (simSec < close) return {
-    ...common, stage: 'peakStart' as const, from: peak, until: close,
-    peakOrder, maxPeakOrder,
+  if (stage === 'peakStart') {
+    const peakOrder = Math.max(0, order - startUnits.peakStart)
+    const maxPeakOrder = goals.peakStart.maxPeakUnits
+    const peakStatus: ObjectiveStatus = peakOrder > maxPeakOrder + tolerance ? 'failed'
+      : peakOrder + remainingOrder <= maxPeakOrder + tolerance ? 'met' : 'pending'
+    return {
+      ...common, stage, prePeakProgress: minimum(startUnits.peakStart, goals.peakStart.prePeakUnits, 0),
+      peakOrder, maxPeakOrder, peakStatus,
+    }
   }
   return {
-    ...common, stage: 'closing' as const, from: close, until: level.durationGameSeconds,
-    totalProgress: { actual: production.totalUnits, target: goals.closing.target },
+    ...common, stage: 'closing' as const,
+    totalProgress: minimum(production.totalUnits, goals.closing.units, remainingTotal()),
+    orderProgress: minimum(order, goals.closing.orderUnits, remainingOrder),
+    profitTarget: goals.closing.profit,
   }
 }
 

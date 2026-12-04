@@ -1,12 +1,9 @@
 import type { LevelConfig } from '../../content/levels/schema'
-import type { Tariff } from '../../simulation/economics'
 import type { DemandWindow } from '../../simulation/economics/demandMeter'
-import type { ProductionState } from '../../simulation/types'
-import type { DispatchReview } from './dispatchReview'
+import type { Tariff } from '../../simulation/economics'
+import type { SimulationSnapshot } from '../../simulation/types'
+import type { DispatchReview, ReferenceEventTargets } from './dispatchReview'
 
-const openingTarget = 180
-const semiTarget = 120
-const peakShareLimit = 0.2
 const challenges = [
   { id: 'opening', difficulty: 'easy', reward: 10 },
   { id: 'semiStart', difficulty: 'normal', reward: 20 },
@@ -16,6 +13,16 @@ const challenges = [
 ] as const
 
 export type ChallengeId = typeof challenges[number]['id']
+
+interface EventMetric {
+  id: 'openingProduction' | 'semiProduction' | 'coldDemand' | 'coldContract' | 'prePeak' | 'peak' |
+    'totalProduction' | 'order' | 'profit'
+  actual: number
+  target: number
+  met: boolean
+  limitKW?: number
+}
+
 export function isChallengeNotice(id: string): id is ChallengeId {
   return challenges.some((challenge) => challenge.id === id)
 }
@@ -24,61 +31,58 @@ export function eventSecond(level: LevelConfig, id: string) {
   return (level.events.find((event) => event.id === id)?.minute ?? 0) * 60
 }
 
-export function openingReviewEnd(level: LevelConfig) {
-  return Math.min(level.durationGameSeconds, eventSecond(level, 'opening') + 3600)
-}
-
-export function challengeGoalValues(level: LevelConfig, tariff: Tariff) {
-  return {
-    opening: { target: openingTarget },
-    semiStart: { target: semiTarget },
-    coldUp: { contract: tariff.contractKW },
-    peakStart: { limit: peakShareLimit * 100 },
-    closing: { target: level.objectives.minTotalUnits, orderTarget: level.objectives.minUnitsByLine.C ?? 0 },
-  }
-}
-
-export function scoreEventChallenges(level: LevelConfig, tariff: Tariff, production: ProductionState,
-  demand: readonly DemandWindow[], review: Pick<DispatchReview, 'openingUnits' | 'semiUnits' | 'orderByPeriod'>) {
+export function coldDemandWindows(level: LevelConfig, demand: readonly DemandWindow[]) {
   const start = eventSecond(level, 'coldUp')
   const end = eventSecond(level, 'coldDown')
-  const expectedWindows = Math.max(1, (end - start) / tariff.demandWindowSeconds)
-  const tolerance = level.scoring.tolerance
-  const safeWindows = demand.filter(({ simSec, gridKW }) => simSec >= start && simSec < end &&
-    gridKW <= tariff.contractKW + tolerance).length
-  const units = production.totalUnits
-  const target = level.objectives.minTotalUnits
-  const order = production.produced.C ?? 0
-  const orderTarget = level.objectives.minUnitsByLine.C ?? 0
-  const totalMet = units + tolerance >= target
-  const orderMet = order + tolerance >= orderTarget
-  const peakShare = order > tolerance ? review.orderByPeriod.peak / order : 0
-  const shifted = peakShare <= peakShareLimit + tolerance
+  return demand.filter(({ simSec }) => simSec >= start && simSec < end)
+}
 
+export function scoreEventChallenges(level: LevelConfig, tariff: Tariff, goals: ReferenceEventTargets | null,
+  snapshot: SimulationSnapshot, demand: readonly DemandWindow[],
+  review: Pick<DispatchReview, 'openingUnits' | 'semiUnits' | 'prePeakUnits' | 'peakUnits'>) {
+  if (!goals) return []
+  const { production, billing } = snapshot
+  const tolerance = level.scoring.tolerance
+  const minimum = (id: EventMetric['id'], actual: number, target: number): EventMetric => ({
+    id, actual, target, met: actual + tolerance >= target,
+  })
+  const progress = ({ actual, target, met }: EventMetric) => met ? 1 : actual / target
+  const metShare = (metrics: readonly EventMetric[]) => metrics.filter(({ met }) => met).length / metrics.length
+  const coldWindows = coldDemandWindows(level, demand)
+  const windowsWithinTarget = coldWindows.filter(({ gridKW }) => gridKW <= goals.coldUp.maxKW + tolerance).length
+  const opening = minimum('openingProduction', review.openingUnits, goals.opening.units)
+  const semi = minimum('semiProduction', review.semiUnits, goals.semiStart.units)
+  const cold: EventMetric[] = [{
+    ...minimum('coldDemand', windowsWithinTarget, goals.coldUp.windows), limitKW: goals.coldUp.maxKW,
+  }]
+  if (goals.coldUp.maxKW > tariff.contractKW + tolerance) {
+    const windowsWithinContract = coldWindows.filter(({ gridKW }) => gridKW <= tariff.contractKW + tolerance).length
+    cold.push(minimum('coldContract', windowsWithinContract, goals.coldUp.windows - goals.coldUp.allowedOverages))
+  }
+  const peak: EventMetric[] = [
+    minimum('prePeak', review.prePeakUnits, goals.peakStart.prePeakUnits),
+    {
+      id: 'peak', actual: review.peakUnits, target: goals.peakStart.maxPeakUnits,
+      met: review.peakUnits <= goals.peakStart.maxPeakUnits + tolerance,
+    },
+  ]
+  const closing = [
+    minimum('totalProduction', production.totalUnits, goals.closing.units),
+    minimum('order', production.produced.C ?? 0, goals.closing.orderUnits),
+    minimum('profit', billing.estimatedDailyNetNTD, goals.closing.profit),
+  ]
   const outcomes = {
-    opening: {
-      completion: review.openingUnits + tolerance >= openingTarget ? 1 : review.openingUnits / openingTarget,
-      values: { units: review.openingUnits, target: openingTarget },
-    },
-    semiStart: {
-      completion: review.semiUnits + tolerance >= semiTarget ? 1 : review.semiUnits / semiTarget,
-      values: { units: review.semiUnits, target: semiTarget },
-    },
-    coldUp: { completion: safeWindows / expectedWindows, values: { safe: safeWindows, total: expectedWindows } },
-    peakStart: {
-      completion: (Number(orderMet) + Number(shifted && order > tolerance)) / 2,
-      values: { units: order, target: orderTarget, share: peakShare * 100 },
-    },
-    closing: {
-      completion: (Number(totalMet) + Number(orderMet)) / 2,
-      values: { units, target, order, orderTarget },
-    },
+    opening: { completion: progress(opening), metrics: [opening] },
+    semiStart: { completion: progress(semi), metrics: [semi] },
+    coldUp: { completion: Math.min(...cold.map(progress)), metrics: cold },
+    peakStart: { completion: metShare(peak), metrics: peak },
+    closing: { completion: metShare(closing), metrics: closing },
   }
   return challenges.map((challenge) => {
-    const { completion, values } = outcomes[challenge.id]
+    const { completion, metrics } = outcomes[challenge.id]
     return {
-      ...challenge, values,
-      completion: Math.min(100, Math.floor(completion * 100)),
+      ...challenge, metrics,
+      completion: Math.floor(completion * 100),
       points: completion >= 1 ? challenge.reward : 0,
     }
   })

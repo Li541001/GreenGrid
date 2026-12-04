@@ -93,7 +93,7 @@
     },
     "adjust": {
       "title": "試著調整產線 C",
-      "text": "拖動滑桿、按加減鍵，或輸入百分比後按 Enter。每一格是 2.5%，練習結束會恢復原本的設定。"
+      "text": "拖動滑桿，或輸入百分比後按 Enter。每一格是 2.5%，練習結束會恢復原本的設定。"
     },
     "demand": {
       "title": "需量反應｜降低用電尖峰",
@@ -102,6 +102,10 @@
     "tariff": {
       "title": "時間電價套利｜把訂單移到低價時段",
       "text": "把可轉移的負載提前排到電價較低的時段運作，同樣的用電量就能少付流動電費。這種運用時段價差省電費的做法，就是時間電價套利。"
+    },
+    "events": {
+      "title": "事件與本時段目標",
+      "text": "開工、電價切換或冰箱增載時，畫面上方會跳出通知，時鐘會暫停。到左上角「今日任務」的「本時段目標」，查看該達到的產量或需量。數字變綠代表達標，變紅代表未達標。確認好後，按「繼續營運」。"
     },
     "start": {
       "title": "輪到你指揮了",
@@ -126,6 +130,9 @@
     "canvasLabel": "可平移、縮放與點選的 3D 工廠模型",
     "tariffHint": "適用行業係數後的流動電價",
     "missionTitle": "今日任務",
+    "phaseMissionTab": "本時段目標",
+    "dayMissionTab": "全天任務",
+    "noPhaseMission": "目前沒有時段目標。",
     "minimumProduction": "最低總產量",
     "orderTarget": "訂單門檻",
     "timeRemaining": "營運剩餘",
@@ -136,12 +143,6 @@
     "retryGraphics": "重新載入場景",
     "openFactory": "開啟工廠總覽",
     "powerChart": "用電觀測",
-    "opening": "工廠開工",
-    "closing": "工廠下班",
-    "openingNormal": "產線依設定開始生產。",
-    "closingDescription": "產線停止生產，冰箱與基礎維生仍持續供電。",
-    "dragToPan": "拖曳平移",
-    "wheelHint": "+ 滾輪縮放",
     "touchCameraHint": "單指平移 · 雙指縮放",
     "resetCamera": "重設視角"
   },
@@ -153,7 +154,9 @@
     "cumulativeProduction": "累計產量",
     "units": "單位",
     "orderSize": "訂單總量",
-    "remainingOrder": "待完成",
+    "factoryReadings": "全廠即時數據",
+    "factoryPower": "瞬時用電功率",
+    "factoryProductionRate": "瞬時生產速率",
     "currentPower": "瞬時負載",
     "supplyPeriod": "供電時段",
     "allDay": "全天",
@@ -175,8 +178,6 @@
     "netPerHour": "淨營運貢獻／小時",
     "changePerHour": "本次調整差額／小時",
     "estimatedDemand": "預估 15 分鐘需量",
-    "overageAdjustment": "這 15 分鐘結束時的超約日均費變動",
-    "estimateNote": "假設目前負載維持到這 15 分鐘結束。每小時貢獻依當前電價與訂單單價計算。",
     "meterReadings": "電量及需量",
     "cumulativeImport": "累計購電",
     "windowAverage": "這 15 分鐘的累積平均",
@@ -187,7 +188,6 @@
     "allocatedBasicCost": "基本電費（日均分攤）",
     "allocatedOverageCost": "超約費（日均分攤）",
     "currentRate": "目前購電單價",
-    "cTargetGap": "距通關門檻還差",
     "energyPerHour": "目前用電成本",
     "productionPerHour": "目前產量／小時"
   },
@@ -196,9 +196,8 @@
     "title": "今日營運結束",
     "passed": "已達成生產門檻",
     "failed": "未達生產門檻",
-    "starSuffix": " 星",
-    "gradeSuffix": "級 ·",
     "pointsSuffix": "分",
+    "starRating": "{stars} 顆星，共 3 顆",
     "scorePending": "評分待校準",
     "notCleared": "未通關",
     "dailyProfit": "今日估算淨收益",
@@ -208,44 +207,44 @@
     "totalProduction": "總產量",
     "line": "產線",
     "units": "單位",
-    "remainingC": "C 訂單未完成量",
     "cumulativeImport": "累計購電",
     "contribution": "生產貢獻",
     "energyCost": "流動電費",
     "basicCost": "基本電費（日均）",
     "overageCost": "超約費（日均）",
     "demandChart": "全天用電與需量",
-    "peakDemand": "最高需量",
-    "largestOverage": "超約最多的 15 分鐘",
-    "overageUnit": "kW 超約",
     "analysisLabel": "本次調度分析",
-    "analysisHeading": "你的調度怎麼影響用電",
-    "demandResponse": "需量反應｜高負載時減載",
-    "demandExplanation": "在高負載時降低可調產線的功率，能壓低該段 15 分鐘平均需量。能否省下超約費，要看一天內各時段的最高需量。",
-    "demandActions": "實際高負載減載操作",
-    "reducedFrom": "減載，整廠瞬時購電由",
-    "reducedTo": "降至",
-    "actualWindow": "該 15 分鐘實際平均",
-    "baselineWindow": "kW，基準",
-    "noDemandAction": "這次沒有在瞬時購電超過契約容量時手動減載。可回看基準曲線的高點，提早降低 C 的運轉比例。",
-    "tariffShifting": "時間電價套利｜把可延後的訂單安排到低價時段",
-    "tariffExplanation": "完成相同的 C 訂單時，將用電從高價時段移到低價時段，可以節省流動電費。仍需保留足夠工時達到產量門檻。",
-    "productionC": "C 產量 ·",
-    "rateUnit": "元／度",
-    "tariffActions": "實際高價時段減載操作",
-    "shiftStart": "你在這段降低 C 的功率，並有訂單量在較便宜的",
-    "shiftDestination": "完成。\n            同樣一度電若由這段移往",
-    "shiftSavings": "，流動電費可少 NT$",
-    "noTariffAction": "本次沒有辨識到「高價時段手動減載 C，低價時段有完成 C」的組合。自動完工停機或班次結束會另外反映在各時段產量。",
+    "analysisHeading": "調度時間軸",
+    "timeline": {
+      "demandResponse": "需量反應",
+      "tariffShifting": "時間電價套利",
+      "coldReason": "冰箱增載時，先降低產線功率能壓低 15 分鐘平均需量。",
+      "demandReason": "高負載持續越久，15 分鐘平均需量越高。先減載能降低超約風險。",
+      "contractMet": "這是全天最高的 15 分鐘需量，仍在契約容量內。",
+      "reduction": "調低 {lines} 產線後的瞬時購電",
+      "actualWindow": "這 15 分鐘需量",
+      "contract": "契約容量",
+      "tariffAction": "你在{from}調低 C。相同用電若移到{to}，流動電費會更低。",
+      "tariffOpportunity": "把可延後的 C 生產從{from}移到{to}，相同用電可少付流動電費。",
+      "priceGap": "每度電價差",
+      "orderOutput": "{period} C 產量"
+    },
     "optimalPlan": "滿分參考排程",
     "netProfit": "淨收益 NT$",
-    "planExplanation": "這組排程能達成全部事件指標。冰箱增載時壓低整廠功率，並在尖峰前完成 C 的最低訂單量。",
     "timeSlot": "時段",
     "planGain": "此排程較基準增加 NT$",
     "planSavings": "淨收益，超約日均費少 NT$",
     "retry": "重新開始",
     "allocationNote": "基本電費與超約費以本日作為代表日，按 {days} 天分攤。",
-    "bestStrategyProfit": "最佳策略淨收益"
+    "bestStrategyProfit": "最佳策略淨收益",
+    "planReasonsLabel": "為什麼這樣調？",
+    "planReasons": {
+      "480": "離峰電價較低，三條產線全開，提早累積產量。",
+      "540": "進入半尖峰、電價上升，降低 C 功率，先補足 11:00 前的產量目標。",
+      "660": "冰箱增載 15 kW，暫停 C 並調低 B，將整廠維持在契約容量 120 kW。",
+      "720": "冰箱恢復平常負載，恢復 B 並繼續做 C，在尖峰前補足訂單。",
+      "960": "尖峰電價最高，C 已達最低訂單量，關閉 C、保留 A 和 B 生產。"
+    }
   },
   "illustrations": {
     "supplyRoute": "本關購電路徑",
@@ -320,22 +319,32 @@
   },
   "eventChallenges": {
     "heading": "重要事件完成度",
-    "earned": "本日獲得 {points} 點",
     "reward": "＋{points} 點",
     "missed": "未獲點數",
+    "goalMet": "已達標",
+    "goalMissed": "未達標",
     "difficulty": {
       "easy": "簡單",
       "normal": "普通",
       "hard": "困難"
     },
-    "results": {
-      "opening": "首小時生產 {units} / {target} 單位。",
-      "coldUp": "{safe} / {total} 段平均購電未超約。",
-      "peakStart": "C 生產 {units} / {target} 單位，尖峰占比 {share}%。",
-      "closing": "全廠 {units} / {target} 單位，C 訂單 {order} / {orderTarget} 單位。",
-      "semiStart": "增載前，C 在 09:00–11:00 完成 {units} / {target} 單位。"
+    "metrics": {
+      "openingProduction": "首小時產量",
+      "semiProduction": "半尖峰 C 產量",
+      "coldDemand": "需量 ≤ {limit} kW",
+      "coldContract": "未超約",
+      "prePeak": "尖峰前 C",
+      "peak": "尖峰 C",
+      "totalProduction": "全廠產量",
+      "order": "C 訂單",
+      "profit": "淨收益"
     },
     "alerts": {
+      "opening": {
+        "tag": "營運事件",
+        "title": "工廠開工",
+        "detail": "產線依設定開始生產。"
+      },
       "coldUp": {
         "tag": "負載警報",
         "title": "冰箱增載開始",
@@ -350,9 +359,13 @@
         "tag": "電價切換",
         "title": "半尖峰電價開始",
         "detail": "目前流動電價 NT$ {rate}／度。趁冰箱增載前先做一部分 C 訂單。"
+      },
+      "closing": {
+        "tag": "營運事件",
+        "title": "工廠下班",
+        "detail": "產線停止生產，冰箱與基礎維生仍持續供電。"
       }
     },
-    "perfectRequirement": "要拿到 100 分，每個事件指標都必須達標。",
     "paused": "已暫停"
   },
   "dispatchObjectives": {
@@ -368,14 +381,20 @@
     "openingProduction": "首小時全廠產量",
     "totalProduction": "全天全廠產量",
     "stageC": "這段 C 產量",
-    "prePeakC": "尖峰前 C 建議產量",
+    "prePeakC": "尖峰前 C 目標產量",
+    "netTarget": "日終淨收益目標",
     "dailyC": "全天 C 產量",
     "peakC": "尖峰 C 產量／上限",
     "demandTarget": "目標需量",
     "overageCount": "超約次數",
     "countAgainstGoal": "{count} 次 · 目標 {goal} 次",
-    "reduction": "這 15 分鐘還需降",
+    "reduction": "避免超約需再降",
     "remainingTime": "剩 {time}",
-    "exceeded": "已超約"
+    "exceeded": "已超約",
+    "status": {
+      "pending": "進行中",
+      "met": "已達標",
+      "failed": "已無法達標"
+    }
   }
 }

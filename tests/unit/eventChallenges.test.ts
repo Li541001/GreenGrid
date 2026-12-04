@@ -8,29 +8,54 @@ import { loadLevel01 } from '../../src/content/levels/level01'
 import { createTariff } from '../../src/simulation/economics'
 import { scoreEventChallenges } from '../../src/game/missions/eventChallenges'
 import { defaultProgress, loadProgress } from '../../src/game/save/progress'
-import { reviewDispatch } from '../../src/game/missions/dispatchReview'
+import { referenceEventTargets, reviewDispatch } from '../../src/game/missions/dispatchReview'
 import type { DemandWindow } from '../../src/simulation/economics/demandMeter'
 
 const level = loadLevel01()
 const tariff = createTariff(level)
-const production = { produced: { C: 550 }, remainingOrder: {}, totalUnits: 2450, contributionNTD: 0, criticalSupplyOK: true }
+const goals = referenceEventTargets(level, tariff)
+if (!goals) throw new Error('Missing Level 01 reference event targets')
+const initial = createSimulation(level).read()
+const snapshot = {
+  ...initial,
+  production: { ...initial.production, produced: { C: 500 }, totalUnits: 2462.5 },
+  billing: { ...initial.billing, estimatedDailyNetNTD: fixture.reference.profit },
+}
 const windows: DemandWindow[] = Array.from({ length: 4 }, (_, index) => ({
   simSec: 11 * 3600 + index * 900, period: 'semi', gridKW: 120,
 }))
-const review = { openingUnits: 180, semiUnits: 120, orderByPeriod: { off: 0, semi: 440, satSemi: 0, peak: 110 } }
+const review = { openingUnits: 300, semiUnits: 130, prePeakUnits: 500, peakUnits: 0 }
 
-it('awards the full reward for each completed event including equality at the limit', () => {
-  const results = scoreEventChallenges(level, tariff, production, windows, review)
+it('derives stage goals from the reference and awards the full reward at equality', () => {
+  expect(goals.opening.units).toBeCloseTo(300)
+  expect(goals.semiStart.units).toBeCloseTo(130)
+  expect(goals.coldUp).toMatchObject({ windows: 4, allowedOverages: 0 })
+  expect(goals.coldUp.maxKW).toBeCloseTo(120)
+  expect(goals.peakStart.prePeakUnits).toBeCloseTo(500)
+  expect(goals.peakStart.maxPeakUnits).toBeCloseTo(0)
+  expect(goals.closing.units).toBeCloseTo(2462.5)
+  const results = scoreEventChallenges(level, tariff, goals, snapshot, windows, review)
   expect(results.map(({ completion }) => completion)).toEqual([100, 100, 100, 100, 100])
   expect(results.map(({ points }) => points)).toEqual([10, 20, 20, 30, 20])
+  expect(results.every(({ metrics }) => metrics.every(({ met }) => met))).toBe(true)
 })
 
-it('shows partial completion and only awards points at 100 percent', () => {
+it('uses the event time range and requires the reference profit for the closing reward', () => {
   const demand = [{ ...windows[0], gridKW: 121 }, ...windows.slice(1), { ...windows[0], simSec: 12 * 3600, gridKW: 135 }]
-  const results = scoreEventChallenges(level, tariff, { ...production, totalUnits: 2300 }, demand,
-    { ...review, openingUnits: 90, semiUnits: 60, orderByPeriod: { ...review.orderByPeriod, peak: 120 } })
-  expect(results.map(({ completion }) => completion)).toEqual([50, 50, 75, 50, 50])
+  const results = scoreEventChallenges(level, tariff, goals, {
+    ...snapshot,
+    billing: { ...snapshot.billing, estimatedDailyNetNTD: fixture.reference.profit - 1 },
+  }, demand, { ...review, openingUnits: 150, semiUnits: 65, peakUnits: 120 })
+  expect(results.map(({ completion }) => completion)).toEqual([50, 50, 75, 50, 66])
   expect(results.map(({ points }) => points)).toEqual([0, 0, 0, 0, 0])
+  expect(results.find(({ id }) => id === 'peakStart')?.metrics.map(({ met }) => met)).toEqual([true, false])
+  expect(results.find(({ id }) => id === 'closing')?.metrics.map(({ met }) => met)).toEqual([true, true, false])
+})
+
+it('keeps the baseline event rewards tied to the same reference goals', () => {
+  const baseline = reviewDispatch(level, tariff, [])
+  const results = scoreEventChallenges(level, tariff, goals, baseline.final, baseline.demand, baseline)
+  expect(results.map(({ points }) => points)).toEqual([10, 20, 0, 30, 0])
 })
 
 it('reads opening production from the first hour of replay', () => {
@@ -63,9 +88,9 @@ it('replays the full-score reference and requires all event indicators for 100 p
   }
   while (simulation.simSec < level.durationGameSeconds) simulation.step()
   const snapshot = simulation.read()
-  const results = scoreEventChallenges(level, tariff, snapshot.production, simulation.getDemandHistory(), reviewDispatch(level, tariff, replay))
+  const results = scoreEventChallenges(level, tariff, goals, snapshot, simulation.getDemandHistory(), reviewDispatch(level, tariff, replay))
   expect(results.every(({ completion }) => completion === 100)).toBe(true)
   expect(snapshot.billing.estimatedDailyNetNTD).toBeCloseTo(fixture.reference.profit)
-  expect(evaluateDay(level, snapshot, true).score).toBe(100)
+  expect(evaluateDay(level, snapshot, results.every(({ completion }) => completion === 100)).score).toBe(100)
   expect(evaluateDay(level, snapshot, false).score).toBe(99.99)
 })

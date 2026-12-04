@@ -59,8 +59,6 @@ function endEdit(event: KeyboardEvent, cancel = false) {
         :disabled="disabled" :aria-label="copy.linePrefix + state.id + copy.sliderSuffix"
         @input="onSlider"
       />
-      <button class="line-step-button" type="button" :disabled="disabled || percent === 0"
-        :aria-label="title + ' ' + copy.stepDown" @click="setPercent(percent - productionPercentStep)">−</button>
       <label class="percent-field">
         <input
           :value="draft" type="number" inputmode="decimal" min="0" max="100" :step="productionPercentStep"
@@ -70,8 +68,6 @@ function endEdit(event: KeyboardEvent, cancel = false) {
         />
         <span>%</span>
       </label>
-      <button class="line-step-button" type="button" :disabled="disabled || percent === 100"
-        :aria-label="title + ' ' + copy.stepUp" @click="setPercent(percent + productionPercentStep)">+</button>
     </div>
     <small v-if="state.status === 'off' && !disabled">{{ copy.inactive }}</small>
   </div>

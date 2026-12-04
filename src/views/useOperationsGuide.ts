@@ -1,13 +1,13 @@
 import { nextTick, ref } from 'vue'
 
-type GuideStep = 'tasks' | 'select' | 'adjust' | 'demand' | 'tariff' | 'start'
+type GuideStep = 'tasks' | 'select' | 'adjust' | 'demand' | 'tariff' | 'events' | 'start'
 
 interface GuideOptions {
   currentRatio(): number
   restoreRatio(ratio: number): void
   clearSelection(): void
   selectPracticeDevice(): void
-  expandMissions(): void
+  expandMissions(tab: 'day' | 'phase'): void
 }
 
 export function useOperationsGuide(options: GuideOptions) {
@@ -16,7 +16,7 @@ export function useOperationsGuide(options: GuideOptions) {
   let practiceRatio: number | undefined
 
   function showGuide(step: GuideStep) {
-    if (step === 'tasks') options.expandMissions()
+    if (step === 'tasks' || step === 'events') options.expandMissions(step === 'tasks' ? 'day' : 'phase')
     guide.value = step
     nextTick(() => {
       const target = step === 'start' ? '.play-button'
@@ -56,6 +56,8 @@ export function useOperationsGuide(options: GuideOptions) {
     } else if (guide.value === 'demand') {
       showGuide('tariff')
     } else if (guide.value === 'tariff') {
+      showGuide('events')
+    } else if (guide.value === 'events') {
       showGuide('start')
     }
   }
@@ -69,7 +71,8 @@ export function useOperationsGuide(options: GuideOptions) {
         break
       case 'demand': jumpGuide('adjust'); break
       case 'tariff': showGuide('demand'); break
-      case 'start': showGuide('tariff'); break
+      case 'events': showGuide('tariff'); break
+      case 'start': showGuide('events'); break
     }
   }
 

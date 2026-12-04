@@ -91,7 +91,7 @@ export const levelSchema = z.object({
   durationGameSeconds: z.literal(86_400),
   clock: z.object({
     tickGameSeconds: z.literal(1),
-    speeds: z.tuple([z.literal(0), z.literal(1), z.literal(20), z.literal(60), z.literal(300)]),
+    speeds: z.tuple([z.literal(0), z.literal(1), z.literal(20), z.literal(60), z.literal(300), z.literal(900)]),
     defaultSpeed: z.literal(20),
     pauseWhenHidden: z.literal(true),
   }),

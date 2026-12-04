@@ -5,15 +5,18 @@ import { formatGameTime, formatMoney, formatPower, formatRate, formatUnits, peri
 import type { SiteDevice } from '../../content/devices/site'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { GameSnapshot } from '../../game/controller/gameController'
-import { lineEconomics, projectedOverage } from '../../game/missions/levelResults'
-import type { Tariff } from '../../simulation/economics'
+import { lineEconomics } from '../../game/missions/levelResults'
 import LineControl from './LineControl.vue'
 
 const copy = textCatalog.equipment
 
-const props = defineProps<{ id: string; device: SiteDevice; level: LevelConfig; snapshot: GameSnapshot; tariff: Tariff }>()
+const props = defineProps<{
+  id: string; device: SiteDevice; level: LevelConfig; snapshot: GameSnapshot
+}>()
 const emit = defineEmits<{ close: []; adjust: [id: string, ratio: number] }>()
 const state = computed(() => props.snapshot.devices[props.id])
+const factoryProductionRate = computed(() => props.level.lines.reduce((total, line) =>
+  total + line.unitsPerHour * (props.snapshot.devices[line.id]?.actualRatio ?? 0), 0))
 const demandPeriods = ['off', 'semi', 'peak', 'satSemi'] as const
 const previousRatio = ref<number | null>(null)
 const currentEconomics = computed(() => props.device.kind === 'flexLoad' && state.value
@@ -23,7 +26,6 @@ const netDelta = computed(() => {
   const before = lineEconomics(props.level, props.snapshot, props.id, previousRatio.value)
   return before ? currentEconomics.value.net - before.net : null
 })
-const upcomingOverage = computed(() => projectedOverage(props.tariff, props.snapshot))
 function adjust(id: string, ratio: number) {
   previousRatio.value = props.snapshot.devices[id].commandRatio
   emit('adjust', id, ratio)
@@ -40,9 +42,6 @@ const facts = computed(() => {
       [copy.cumulativeProduction, formatUnits(props.snapshot.production.produced[line.id] ?? 0), copy.units],
       ...(line.mode === 'backlog' ? [
         [copy.orderSize, formatUnits(line.orderUnits), copy.units],
-        [copy.remainingOrder, formatUnits(props.snapshot.production.remainingOrder[line.id] ?? 0), copy.units],
-        [copy.cTargetGap, formatUnits(Math.max(0,
-          (props.level.objectives.minUnitsByLine[line.id] ?? 0) - (props.snapshot.production.produced[line.id] ?? 0))), copy.units],
       ] : []),
     ]
   }
@@ -87,8 +86,14 @@ const facts = computed(() => {
         :title="copy.linePrefix + line.id" :disabled="snapshot.phase === 'result'"
         @adjust="adjust"
       />
+      <section class="factory-activity" :aria-label="copy.factoryReadings">
+        <h3>{{ copy.factoryReadings }}</h3>
+        <dl class="device-facts">
+          <div><dt>{{ copy.factoryPower }}</dt><dd data-testid="factory-power">{{ formatPower(snapshot.gridKW) }} <span>kW</span></dd></div>
+          <div><dt>{{ copy.factoryProductionRate }}</dt><dd data-testid="factory-production-rate">{{ formatUnits(factoryProductionRate) }} <span>{{ copy.unitsPerHour }}</span></dd></div>
+        </dl>
+      </section>
     </template>
-    <slot name="objectives" />
     <dl v-if="facts.length" class="device-facts">
       <div v-for="[label, value, unit] in facts" :key="label">
         <dt>{{ label }}</dt>
@@ -102,20 +107,15 @@ const facts = computed(() => {
         <strong>{{ power }} <span>kW</span></strong>
       </div>
     </section>
-    <section v-if="currentEconomics || device.kind === 'factory'" class="fixed-profile" :aria-label="copy.dispatchImpact">
+    <section v-if="currentEconomics" class="fixed-profile" :aria-label="copy.dispatchImpact">
       <h3>{{ copy.impactEstimate }}</h3>
-      <template v-if="currentEconomics">
-        <div v-if="device.kind === 'flexLoad' && state">
-          <span>{{ copy.productionPerHour }}</span><strong>{{ formatUnits(state.actualRatio * device.line.unitsPerHour) }} {{ copy.units }}</strong>
-        </div>
-        <div><span>{{ copy.contributionPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.contribution) }}</strong></div>
-        <div><span>{{ copy.energyCostPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.energyCost) }}</strong></div>
-        <div><span>{{ copy.netPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.net) }}</strong></div>
-        <div v-if="netDelta !== null"><span>{{ copy.changePerHour }}</span><strong>{{ netDelta >= 0 ? '+' : '−' }}NT$ {{ formatMoney(Math.abs(netDelta)) }}</strong></div>
-      </template>
-      <div><span>{{ copy.estimatedDemand }}</span><strong>{{ formatPower(snapshot.projectedDemandKW) }} <span>kW</span></strong></div>
-      <div><span>{{ copy.overageAdjustment }}</span><strong>{{ upcomingOverage >= 0 ? '+' : '−' }}NT$ {{ formatMoney(Math.abs(upcomingOverage)) }}</strong></div>
-      <p class="billing-note">{{ copy.estimateNote }}</p>
+      <div v-if="device.kind === 'flexLoad' && state">
+        <span>{{ copy.productionPerHour }}</span><strong>{{ formatUnits(state.actualRatio * device.line.unitsPerHour) }} {{ copy.units }}</strong>
+      </div>
+      <div><span>{{ copy.contributionPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.contribution) }}</strong></div>
+      <div><span>{{ copy.energyCostPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.energyCost) }}</strong></div>
+      <div><span>{{ copy.netPerHour }}</span><strong>NT$ {{ formatMoney(currentEconomics.net) }}</strong></div>
+      <div v-if="netDelta !== null"><span>{{ copy.changePerHour }}</span><strong>{{ netDelta >= 0 ? '+' : '−' }}NT$ {{ formatMoney(Math.abs(netDelta)) }}</strong></div>
     </section>
     <template v-if="device.kind === 'meter'">
       <section class="fixed-profile" :aria-label="copy.meterReadings">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import textCatalog from '../../content/text/zh-TW/common.json'
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { formatGameTime, formatMoney, formatPower } from '../../app/format'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { Command, GameSnapshot } from '../../game/controller/gameController'
@@ -9,6 +9,7 @@ const copy = textCatalog.header
 
 const props = defineProps<{
   level: LevelConfig; snapshot: GameSnapshot; screen: 'menu' | 'intro' | 'play'; rewardPoints: number; availableSpeeds: readonly number[]; starting?: boolean; guideStart?: boolean
+  reducedMotion: boolean
 }>()
 const emit = defineEmits<{ command: [command: Command]; menu: [] }>()
 const interactive = computed(() => props.screen === 'play')
@@ -17,6 +18,28 @@ const speeds = computed(() => props.availableSpeeds.filter((speed) => speed > 0)
 const clockLabel = computed(() => formatGameTime(props.snapshot.simSec, true))
 const toggleLabel = computed(() => props.snapshot.phase === 'running' ? copy.pause
   : props.snapshot.simSec === 0 ? copy.start : copy.resume)
+
+const shownPoints = ref(props.rewardPoints)
+let pointsFrame = 0
+watch([() => props.rewardPoints, () => props.reducedMotion, () => props.snapshot.phase, interactive],
+  ([target, reducedMotion, phase, playing]) => {
+    cancelAnimationFrame(pointsFrame)
+    const from = shownPoints.value
+    if (!playing || phase !== 'result' || target <= from || reducedMotion || document.hidden ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shownPoints.value = target
+      return
+    }
+    const start = performance.now()
+    function tick(now: number) {
+      const progress = Math.min(1, (now - start) / 350)
+      const eased = 1 - (1 - progress) ** 2
+      shownPoints.value = from + Math.floor((target - from) * eased)
+      if (progress < 1) pointsFrame = requestAnimationFrame(tick)
+    }
+    pointsFrame = requestAnimationFrame(tick)
+  })
+onBeforeUnmount(() => cancelAnimationFrame(pointsFrame))
 
 function selectSpeed(event: Event) {
   if (event.target instanceof HTMLSelectElement) {
@@ -75,9 +98,10 @@ function selectSpeed(event: Event) {
         {{ toggleLabel }}
       </button>
       <span v-else-if="interactive" class="operation-complete">{{ copy.settled }}</span>
-      <div v-if="interactive" id="level-reward-points" class="reward-points" data-testid="reward-points" aria-live="polite">
-        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="m9 1 2.1 5.9L17 9l-5.9 2.1L9 17l-2.1-5.9L1 9l5.9-2.1L9 1Z" /></svg>
-        <span>{{ copy.rewardPoints }}</span><strong>{{ rewardPoints }}</strong>
+      <div v-if="interactive" id="level-reward-points" class="reward-points" data-testid="reward-points" role="status">
+        <svg viewBox="0 0 18 18" data-reward-icon aria-hidden="true"><path d="m9 1 2.1 5.9L17 9l-5.9 2.1L9 17l-2.1-5.9L1 9l5.9-2.1L9 1Z" /></svg>
+        <span class="visually-hidden">{{ copy.rewardPoints }} {{ rewardPoints }}</span>
+        <span aria-hidden="true">{{ copy.rewardPoints }}</span><strong aria-hidden="true">{{ shownPoints }}</strong>
       </div>
       <button v-if="interactive" type="button" class="quiet-button header-menu" :aria-label="textCatalog.shared.mainMenu" :title="textCatalog.shared.mainMenu" @click="emit('menu')">
         <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">

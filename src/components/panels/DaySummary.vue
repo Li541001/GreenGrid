@@ -2,7 +2,7 @@
 import commonText from '../../content/text/zh-TW/common.json'
 import textCatalog from '../../content/text/zh-TW/level-01.json'
 import { computed, ref } from 'vue'
-import { formatCopy, formatGameTime, formatMoney, formatPower, formatRate, formatUnits, periodNames } from '../../app/format'
+import { formatCopy, formatGameTime, formatMoney, formatPower, formatUnits } from '../../app/format'
 import type { LevelConfig } from '../../content/levels/schema'
 import type { Forecast } from '../../game/missions/forecast'
 import type { GameSnapshot } from '../../game/controller/gameController'
@@ -13,15 +13,12 @@ import type { Tariff } from '../../simulation/economics'
 import type { DemandWindow } from '../../simulation/economics/demandMeter'
 import type { LoadSample } from '../../simulation/types'
 import OperationsChart from '../charts/OperationsChart.vue'
+import DispatchTimeline from './DispatchTimeline.vue'
+import SummaryLedger from './SummaryLedger.vue'
 import { useRewardCollection } from './useRewardCollection'
 
 const copy = textCatalog.results
 const events = textCatalog.eventChallenges
-const eventTitle = {
-  opening: textCatalog.scene.opening, closing: textCatalog.scene.closing,
-  semiStart: events.alerts.semiStart.title,
-  coldUp: events.alerts.coldUp.title, peakStart: events.alerts.peakStart.title,
-}
 
 const props = defineProps<{
   level: LevelConfig; snapshot: GameSnapshot; tariff: Tariff; forecast: Forecast;
@@ -30,36 +27,24 @@ const props = defineProps<{
   eventResults: readonly EventChallengeResult[]
   reducedMotion: boolean
 }>()
-const emit = defineEmits<{ retry: []; menu: []; pointsCollected: [] }>()
+const emit = defineEmits<{ retry: []; menu: []; pointsArrived: [points: number]; pointsCollected: [] }>()
 const summaryPanel = ref<HTMLElement | null>(null)
-const earned = computed(() => props.eventResults.reduce((sum, event) => sum + event.points, 0))
-useRewardCollection(() => summaryPanel.value, () => props.reducedMotion, () => emit('pointsCollected'))
+useRewardCollection(
+  () => summaryPanel.value,
+  () => props.reducedMotion,
+  (points) => emit('pointsArrived', points),
+  () => emit('pointsCollected'),
+)
 const allEventsCompleted = computed(() => props.eventResults.every(({ completion }) => completion === 100))
 const result = computed(() => evaluateDay(props.level, props.snapshot, allEventsCompleted.value))
-const overagePeak = computed(() => props.demand.reduce<DemandWindow | undefined>((peak, window) => {
-  if (window.gridKW <= props.tariff.contractKW + props.level.scoring.tolerance) return peak
-  return !peak || peak.gridKW < window.gridKW ? window : peak
-}, undefined))
-const displayedPeriods = computed(() => [...new Set(props.tariff.schedule.map(({ period }) => period))])
+const displayedScore = computed(() => {
+  const { score } = result.value
+  return score === null || score === 100 ? score : Math.min(99, Math.round(score))
+})
 const difference = computed(() => result.value.baseline === undefined ? null
   : Math.round((props.snapshot.billing.estimatedDailyNetNTD - result.value.baseline) * 100) / 100)
 const comparison = computed(() => referenceFor(props.level))
-const demandActions = computed(() => props.review.reductions
-  .filter((row) => row.beforeKW > props.tariff.contractKW && row.afterKW < row.beforeKW)
-  .map((row) => {
-    const index = Math.floor(row.time / props.tariff.demandWindowSeconds)
-    return { ...row, actualWindowKW: props.demand[index]?.gridKW, baselineWindowKW: props.forecast.demand[index]?.gridKW }
-  }))
-const orderBreakdown = computed(() => displayedPeriods.value.map((period) => ({
-  period, units: props.review.orderByPeriod[period], rate: props.tariff.effectiveRate(period),
-})))
-const cheapOrder = computed(() => orderBreakdown.value.filter(({ units }) => units > 1e-6).sort((a, b) => a.rate - b.rate)[0])
-const priceActions = computed(() => {
-  const cheap = cheapOrder.value
-  if (!cheap) return []
-  return props.review.reductions.filter((row) => row.ids.includes('C') &&
-    props.tariff.effectiveRate(row.period) > cheap.rate + 1e-6)
-})
+const planReasons: Record<string, string> = copy.planReasons
 const bestSchedule = computed(() => {
   const ref = comparison.value?.referenceSchedule ?? []
   const start = Math.min(...props.level.lines.map((line) => line.startMinute))
@@ -67,9 +52,14 @@ const bestSchedule = computed(() => {
   return ref.flatMap((slot, index) => {
     const from = Math.max(start, slot.minute)
     const to = Math.min(finish, ref[index + 1]?.minute ?? finish)
-    return from < to ? [{ from, to, settings: slot.u }] : []
+    return from < to ? [{ from, to, settings: slot.u, reason: planReasons[slot.minute] }] : []
   })
 })
+
+function metricValue({ id, actual, target }: EventChallengeResult['metrics'][number]) {
+  if (id === 'profit') return '(NT$ ' + formatMoney(actual) + '/' + formatMoney(target) + ')'
+  return '(' + formatUnits(actual) + '/' + formatUnits(target) + ')'
+}
 </script>
 
 <template>
@@ -80,11 +70,17 @@ const bestSchedule = computed(() => {
         <h2 id="summary-title">{{ copy.title }}</h2>
         <p class="summary-message">{{ result.passed ? copy.passed : copy.failed }}</p>
       </div>
-      <div class="result-rating" v-if="result.score !== null">
-        <span class="result-stars" :aria-label="result.stars + copy.starSuffix">{{ '★'.repeat(result.stars) + '☆'.repeat(3 - result.stars) }}</span>
-        <strong data-testid="result-score">{{ result.grade }} {{ copy.gradeSuffix }} {{ result.score }} {{ copy.pointsSuffix }}</strong>
+      <div class="result-rating">
+        <span class="result-stars" role="img" :aria-label="formatCopy(copy.starRating, { stars: result.stars })">
+          <span v-for="star in 3" :key="star" :class="{ 'is-earned': star <= result.stars }" aria-hidden="true">
+            {{ star <= result.stars ? '★' : '☆' }}
+          </span>
+        </span>
+        <div v-if="displayedScore !== null" class="result-score" data-testid="result-score">
+          <strong>{{ displayedScore }}</strong> {{ copy.pointsSuffix }}
+        </div>
+        <strong v-else>{{ result.passed ? copy.scorePending : copy.notCleared }}</strong>
       </div>
-      <div v-else class="result-rating"><strong>{{ result.passed ? copy.scorePending : copy.notCleared }}</strong></div>
     </header>
     <div class="profit-summary">
       <div><span>{{ copy.dailyProfit }}</span><strong data-testid="final-profit">NT$ {{ formatMoney(snapshot.billing.estimatedDailyNetNTD) }}</strong></div>
@@ -92,90 +88,39 @@ const bestSchedule = computed(() => {
       <div v-if="difference !== null"><span>{{ copy.difference }}</span><strong>{{ difference >= 0 ? '+' : '−' }}NT$ {{ formatMoney(Math.abs(difference)) }}</strong></div>
       <div v-if="comparison"><span>{{ copy.bestStrategyProfit }}</span><strong data-testid="best-strategy-profit">NT$ {{ formatMoney(comparison.reference.profit) }}</strong></div>
     </div>
-    <section class="event-results" aria-labelledby="event-results-title">
-      <div class="event-results-heading">
-        <h3 id="event-results-title">{{ events.heading }}</h3>
-        <strong class="reward-collector" :data-reward-total="formatCopy(events.reward, { points: earned })">
-          {{ formatCopy(events.earned, { points: earned }) }}
-        </strong>
-      </div>
-      <p v-if="!allEventsCompleted" class="billing-note">{{ events.perfectRequirement }}</p>
+    <section v-if="eventResults.length" class="event-results" aria-labelledby="event-results-title">
+      <h3 id="event-results-title">{{ events.heading }}</h3>
       <ul>
         <li v-for="event in eventResults" :key="event.id">
-          <div><strong>{{ eventTitle[event.id] }}</strong><small>{{ events.difficulty[event.difficulty] }} · {{ event.completion }}%</small></div>
-          <div>{{ formatCopy(events.results[event.id], Object.fromEntries(Object.entries(event.values).map(([key, value]) => [key, formatUnits(value)]))) }}</div>
-          <b :class="{ 'earned-points': event.points > 0 }">{{ event.points ? formatCopy(events.reward, { points: event.points }) : events.missed }}</b>
+          <div><strong>{{ events.alerts[event.id].title }}</strong><small>{{ events.difficulty[event.difficulty] }} · {{ event.completion }}%</small></div>
+          <div class="event-metrics">
+            <span v-for="metric in event.metrics" :key="metric.id" class="event-metric">
+              {{ metric.limitKW === undefined ? events.metrics[metric.id]
+                : formatCopy(events.metrics[metric.id], { limit: formatPower(metric.limitKW) }) }}
+              <strong :class="metric.met ? 'event-metric-met' : 'event-metric-missed'">
+                {{ metricValue(metric) }}<span class="visually-hidden"> {{ metric.met ? events.goalMet : events.goalMissed }}</span>
+              </strong>
+            </span>
+          </div>
+          <b v-if="event.points" class="earned-points" :data-event-points="event.points">{{ formatCopy(events.reward, { points: event.points }) }}</b>
+          <span v-else class="missed-points"><span aria-hidden="true">—</span><span class="visually-hidden">{{ events.missed }}</span></span>
         </li>
       </ul>
     </section>
     <div class="summary-columns">
-      <div>
-        <h3>{{ copy.productionAndCost }}</h3>
-        <dl class="device-facts summary-facts">
-          <div><dt>{{ copy.totalProduction }}</dt><dd>{{ formatUnits(snapshot.production.totalUnits) }} / {{ formatUnits(level.objectives.minTotalUnits) }}</dd></div>
-          <div v-for="line in level.lines" :key="line.id"><dt>{{ copy.line }} {{ line.id }}</dt><dd>{{ formatUnits(snapshot.production.produced[line.id]) }} <span>{{ copy.units }}</span></dd></div>
-          <div><dt>{{ copy.remainingC }}</dt><dd>{{ formatUnits(snapshot.production.remainingOrder.C) }} <span>{{ copy.units }}</span></dd></div>
-          <div><dt>{{ copy.cumulativeImport }}</dt><dd>{{ formatUnits(snapshot.billing.totalKWh) }} <span>kWh</span></dd></div>
-          <div><dt>{{ copy.contribution }}</dt><dd>NT$ {{ formatMoney(snapshot.production.contributionNTD) }}</dd></div>
-          <div><dt>{{ copy.energyCost }}</dt><dd>NT$ {{ formatMoney(snapshot.billing.adjustedEnergyNTD) }}</dd></div>
-          <div><dt>{{ copy.basicCost }}</dt><dd>NT$ {{ formatMoney(snapshot.billing.basicDailyNTD) }}</dd></div>
-          <div><dt>{{ copy.overageCost }}</dt><dd>NT$ {{ formatMoney(snapshot.billing.overageDailyNTD) }}</dd></div>
-        </dl>
-      </div>
-      <div>
-        <h3>{{ copy.demandChart }}</h3>
-        <OperationsChart :tariff="tariff" :forecast="forecast.load" :load="load" :time="snapshot.simSec" />
-        <dl class="device-facts summary-facts">
-          <div v-for="period in displayedPeriods" :key="period">
-            <dt>{{ periodNames[period] }}{{ copy.peakDemand }}</dt><dd>{{ formatPower(snapshot.demand.periodMaxKW[period]) }} <span>kW</span></dd>
-          </div>
-          <div v-if="overagePeak">
-            <dt>{{ copy.largestOverage }}</dt><dd>{{ formatGameTime(overagePeak.simSec) }} · {{ periodNames[overagePeak.period] }}
-              <span>{{ formatPower(overagePeak.gridKW - tariff.contractKW) }} {{ copy.overageUnit }}</span>
-            </dd>
-          </div>
-        </dl>
-      </div>
+      <SummaryLedger :production="snapshot.production" :billing="snapshot.billing"
+        :target="level.objectives.minTotalUnits" :allocation-days="level.tariff.allocationDays" />
+      <section class="summary-panel summary-chart" aria-labelledby="summary-chart-title">
+        <h3 id="summary-chart-title">{{ copy.demandChart }}</h3>
+        <OperationsChart :tariff="tariff" :forecast="forecast.load" :load="load" :demand="demand" :time="snapshot.simSec" />
+      </section>
     </div>
-    <section class="strategy-review" :aria-label="copy.analysisLabel">
-      <h3>{{ copy.analysisHeading }}</h3>
-      <div class="strategy-block">
-        <h4>{{ copy.demandResponse }}</h4>
-        <p>{{ copy.demandExplanation }}</p>
-        <ul v-if="demandActions.length" class="review-actions" tabindex="0" :aria-label="copy.demandActions">
-          <li v-for="row in demandActions" :key="row.time">
-            <strong>{{ formatGameTime(row.time, true) }} · {{ row.ids.join('、') }}</strong>
-            {{ copy.reducedFrom }} {{ formatPower(row.beforeKW) }} {{ copy.reducedTo }} {{ formatPower(row.afterKW) }} kW。
-            <span v-if="row.actualWindowKW !== undefined && row.baselineWindowKW !== undefined">
-              {{ copy.actualWindow }} {{ formatPower(row.actualWindowKW) }} {{ copy.baselineWindow }} {{ formatPower(row.baselineWindowKW) }} kW。
-            </span>
-          </li>
-        </ul>
-        <p v-else>{{ copy.noDemandAction }}</p>
-      </div>
-      <div class="strategy-block">
-        <h4>{{ copy.tariffShifting }}</h4>
-        <p>{{ copy.tariffExplanation }}</p>
-        <dl class="review-production">
-          <div v-for="row in orderBreakdown" :key="row.period">
-            <dt>{{ periodNames[row.period] }} {{ copy.productionC }} {{ formatRate(row.rate) }} {{ copy.rateUnit }}</dt><dd>{{ formatUnits(row.units) }} {{ copy.units }}</dd>
-          </div>
-        </dl>
-        <ul v-if="priceActions.length && cheapOrder" class="review-actions" tabindex="0" :aria-label="copy.tariffActions">
-          <li v-for="row in priceActions" :key="row.time">
-            <strong>{{ formatGameTime(row.time, true) }} · {{ periodNames[row.period] }}</strong>
-            {{ copy.shiftStart }}{{ periodNames[cheapOrder.period] }}{{ copy.shiftDestination }}{{ periodNames[cheapOrder.period] }}{{ copy.shiftSavings }} {{ formatRate(tariff.effectiveRate(row.period) - cheapOrder.rate) }}。
-          </li>
-        </ul>
-        <p v-else>{{ copy.noTariffAction }}</p>
-      </div>
-    </section>
+    <DispatchTimeline :level="level" :tariff="tariff" :demand="demand" :review="review" />
     <section v-if="comparison" class="optimal-plan" aria-labelledby="optimal-title">
       <header>
         <h3 id="optimal-title">{{ copy.optimalPlan }}</h3>
         <strong>{{ copy.netProfit }} {{ formatMoney(comparison.reference.profit) }}</strong>
       </header>
-      <p>{{ copy.planExplanation }}</p>
       <table>
         <thead><tr><th scope="col">{{ copy.timeSlot }}</th><th v-for="line in level.lines" :key="line.id" scope="col">{{ copy.line }} {{ line.id }}</th></tr></thead>
         <tbody>
@@ -185,9 +130,17 @@ const bestSchedule = computed(() => {
           </tr>
         </tbody>
       </table>
-      <p>{{ copy.planGain }} {{ formatMoney(comparison.reference.profit - comparison.baseline.profit) }} {{ copy.planSavings }} {{ formatMoney(comparison.baseline.overageDaily - comparison.reference.overageDaily) }}。</p>
+      <details class="strategy-reasons">
+        <summary>{{ copy.planReasonsLabel }}</summary>
+        <ul>
+          <li v-for="slot in bestSchedule.filter(({ reason }) => reason)" :key="slot.from">
+            <strong>{{ formatGameTime(slot.from * 60) }}</strong> {{ slot.reason }}
+          </li>
+        </ul>
+        <p>{{ copy.planGain }} <strong>{{ formatMoney(comparison.reference.profit - comparison.baseline.profit) }}</strong>
+          {{ copy.planSavings }} <strong>{{ formatMoney(comparison.baseline.overageDaily - comparison.reference.overageDaily) }}</strong>。</p>
+      </details>
     </section>
-    <p class="billing-note">{{ formatCopy(copy.allocationNote, { days: level.tariff.allocationDays }) }}</p>
     <div class="summary-actions">
       <button class="quiet-button" type="button" @click="$emit('menu')">{{ commonText.shared.mainMenu }}</button>
       <button class="primary-button" type="button" @click="$emit('retry')">{{ copy.retry }}</button>

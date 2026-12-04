@@ -1,7 +1,7 @@
 {
   "levelConfigVersion": "level01-v0.2",
   "tariffVersion": "tpc-hv-fixed3-20240401-083",
-  "note": "Verified full-score reference under the Level 01 goals with 2.5 percentage-point input steps.",
+  "note": "Full-score reference using 2.5 percentage-point increments and five production periods bounded by shift, tariff and refrigerator changes.",
   "baseline": {
     "profit": 1076.9243499999993,
     "revenue": 11440,
@@ -22,10 +22,10 @@
     ]
   },
   "reference": {
-    "profit": 1314.673699996296,
-    "revenue": 11071.249999999312,
-    "kWh": 1960.000000000638,
-    "energyCost": 8573.880000003017,
+    "profit": 1314.6736999956793,
+    "revenue": 11071.249999999332,
+    "kWh": 1960.0000000007817,
+    "energyCost": 8573.880000003654,
     "basicCost": 791.544,
     "overageMonthly": 11734.569000000001,
     "overageDaily": 391.1523,
@@ -62,7 +62,7 @@
       "u": [
         1,
         1,
-        0.675
+        0.65
       ]
     },
     {
@@ -75,14 +75,6 @@
     },
     {
       "minute": 720,
-      "u": [
-        1,
-        1,
-        0.65
-      ]
-    },
-    {
-      "minute": 840,
       "u": [
         1,
         1,

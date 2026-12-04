@@ -2,7 +2,7 @@ import { onBeforeUnmount, onMounted } from 'vue'
 
 interface Point { x: number; y: number }
 
-function center(element: HTMLElement, bounds?: DOMRect): Point {
+function center(element: Element, bounds?: DOMRect): Point {
   const rect = element.getBoundingClientRect()
   const x = rect.left + rect.width / 2
   const y = rect.top + rect.height / 2
@@ -12,60 +12,93 @@ function center(element: HTMLElement, bounds?: DOMRect): Point {
     : { x, y }
 }
 
-export function useRewardCollection(summary: () => HTMLElement | null, reducedMotion: () => boolean, done: () => void) {
-  const flying = new Set<{ node: HTMLElement; motion: Animation }>()
-  let pulse: Animation | undefined
+export function useRewardCollection(summary: () => HTMLElement | null, reducedMotion: () => boolean,
+  arrive: (points: number) => void, done: () => void) {
+  const moving = new Set<Animation>()
   let active = true
 
-  async function fly(from: Point, to: Point, text: string, delay: number, duration: number) {
+  async function animate(node: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions, temporary = false) {
+    try {
+      const motion = node.animate(frames, timing)
+      moving.add(motion)
+      try {
+        await motion.finished
+      } finally {
+        moving.delete(motion)
+      }
+    } finally {
+      if (temporary) node.remove()
+    }
+  }
+
+  function sprite(at: Point, className: string) {
     const node = document.createElement('span')
-    node.className = 'reward-flight'
+    node.className = className
     node.setAttribute('aria-hidden', 'true')
-    node.textContent = text
-    node.style.left = from.x + 'px'
-    node.style.top = from.y + 'px'
+    node.style.left = at.x + 'px'
+    node.style.top = at.y + 'px'
     document.body.append(node)
+    return node
+  }
+
+  function burst(at: Point, radius: number) {
+    const sparks = Array.from({ length: 7 }, (_, index) => {
+      const angle = (index / 7) * Math.PI * 2
+      const spark = sprite(at, 'reward-spark')
+      return animate(spark, [
+        { translate: '0 0', opacity: 1, scale: '1' },
+        { translate: Math.cos(angle) * radius + 'px ' + Math.sin(angle) * radius + 'px', opacity: 0, scale: '.25' },
+      ], { duration: 280 + (index % 3) * 45, easing: 'ease-out' }, true)
+    })
+    return Promise.allSettled(sparks)
+  }
+
+  async function fly(from: Point, to: Point, icon: SVGSVGElement, delay: number) {
+    const node = sprite(from, 'reward-flight')
+    node.append(icon.cloneNode(true))
     const dx = to.x - from.x
     const dy = to.y - from.y
-    const motion = node.animate([
-      { translate: '0 0', scale: '0.8', opacity: 0 },
-      { translate: dx * 0.55 + 'px ' + (dy * 0.55 - 26) + 'px', scale: '1.1', opacity: 1, offset: 0.55 },
-      { translate: dx + 'px ' + dy + 'px', scale: '0.55', opacity: 0 },
-    ], { delay, duration, easing: 'cubic-bezier(.25,.65,.3,1)', fill: 'both' })
-    const entry = { node, motion }
-    flying.add(entry)
-    try {
-      await motion.finished
-    } finally {
-      flying.delete(entry)
-      node.remove()
-    }
+    const arc = Math.min(90, Math.max(30, Math.abs(dx) * 0.2))
+    const frames = Array.from({ length: 13 }, (_, index) => {
+      const t = index / 12
+      const scale = t < 0.16 ? 0.62 + t * 3.2 : 1.13 - (t - 0.16) * 0.77
+      return {
+        translate: dx * t + 'px ' + (dy * t - Math.sin(t * Math.PI) * arc) + 'px',
+        scale: String(scale),
+        rotate: t * 90 + 'deg',
+        opacity: index === 0 ? 0 : 1,
+      }
+    })
+    await animate(node, frames, {
+      delay, duration: 670, easing: 'cubic-bezier(.22,.58,.38,1)', fill: 'both',
+    }, true)
   }
 
   onMounted(async () => {
     try {
       const panel = summary()
       const header = document.getElementById('level-reward-points')
-      const total = panel?.querySelector<HTMLElement>('.reward-collector')
-      const badges = panel ? Array.from(panel.querySelectorAll<HTMLElement>('.earned-points')) : []
-      if (!panel || !header || !total || !badges.length || reducedMotion() ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches || !panel.animate) return
+      const icon = header?.querySelector<SVGSVGElement>('[data-reward-icon]')
+      const counter = header?.querySelector<HTMLElement>('strong')
+      const badges = panel ? Array.from(panel.querySelectorAll<HTMLElement>('[data-event-points]')) : []
+      if (!panel || !icon || !counter || !badges.length || reducedMotion() ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches || !panel.animate || document.hidden) return
 
       await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished))
       if (!active) return
-      const bounds = panel.getBoundingClientRect()
-      await Promise.all(badges.map((badge, index) =>
-        fly(center(badge, bounds), center(total, bounds), badge.textContent ?? '', index * 80, 410)))
-      if (!active) return
-      await fly(center(total, panel.getBoundingClientRect()), center(header), total.dataset.rewardTotal ?? '', 0, 620)
-      if (!active) return
-      pulse = header.animate([
-        { transform: 'scale(1)' },
-        { transform: 'scale(1.15)', boxShadow: '0 0 16px #dfb764' },
-        { transform: 'scale(1)' },
-      ], { duration: 390, easing: 'ease-out' })
+      await Promise.allSettled(badges.map(async (badge, index) => {
+        await fly(center(badge, panel.getBoundingClientRect()), center(icon), icon, index * 175)
+        if (!active) return
+        arrive(Number(badge.dataset.eventPoints))
+        void burst(center(icon), 22)
+        void animate(counter, [
+          { transform: 'translateY(0) scale(1)' },
+          { transform: 'translateY(-4px) scale(1.3)', offset: 0.33 },
+          { transform: 'translateY(0) scale(1)' },
+        ], { duration: 365, easing: 'ease-out' }).catch(() => undefined)
+      }))
     } catch {
-      // The persisted reward is committed by the page even if animation is cancelled.
+      // The settlement still shows the persisted reward if motion is interrupted.
     } finally {
       if (active) done()
     }
@@ -73,10 +106,6 @@ export function useRewardCollection(summary: () => HTMLElement | null, reducedMo
 
   onBeforeUnmount(() => {
     active = false
-    pulse?.cancel()
-    for (const { node, motion } of flying) {
-      motion.cancel()
-      node.remove()
-    }
+    for (const motion of moving) motion.cancel()
   })
 }
