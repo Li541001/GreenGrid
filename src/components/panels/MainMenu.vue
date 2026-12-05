@@ -26,7 +26,7 @@ const brandMarkUrl = import.meta.env.BASE_URL + 'favicon.svg'
       <div class="menu-heading">
         <img class="menu-icon" :src="brandMarkUrl" alt="" />
         <div>
-          <p class="eyebrow">GREENGRID</p>
+          <p class="eyebrow">{{ level.location }} {{ levelText.menu.factoryLabel }}</p>
           <h1 id="menu-title">{{ textCatalog.shared.gameTitle }}</h1>
         </div>
       </div>
@@ -36,7 +36,6 @@ const brandMarkUrl = import.meta.env.BASE_URL + 'favicon.svg'
         <button type="button" :aria-pressed="tab === 'settings'" @click="tab = 'settings'">{{ copy.settings }}</button>
       </nav>
       <div v-if="tab === 'home'" class="menu-body">
-        <p class="menu-location">{{ level.location }} {{ levelText.menu.factoryLabel }}</p>
         <p class="menu-description">{{ levelText.menu.introduction }}</p>
         <button class="primary-button menu-start" type="button" @click="$emit('begin')">
           {{ progress.introSeen ? textCatalog.shared.enterFirstLevel : copy.startGame }} <span aria-hidden="true">→</span>

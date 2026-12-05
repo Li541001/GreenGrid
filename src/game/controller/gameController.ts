@@ -11,6 +11,7 @@ export type Command =
   | { type: 'SET_SPEED'; ratio: number }
   | { type: 'PAUSE' }
   | { type: 'RESUME' }
+  | { type: 'ADVANCE_IDLE' }
   | { type: 'RETRY' }
 
 export type Phase = 'paused' | 'running' | 'result'
@@ -26,6 +27,7 @@ export interface GameSnapshot extends SimulationSnapshot {
   readonly pauseReason: PauseReason | null
   readonly events: readonly GameEvent[]
   readonly processedEventIds: readonly string[]
+  readonly idleUntil: number | null
 }
 
 export interface ReplayCommand {
@@ -45,6 +47,8 @@ export function createGameController(level: LevelConfig, { pauseAtEvents = true,
   const availableSpeeds = Object.freeze(devTools ? [...level.clock.speeds, 1800] : [...level.clock.speeds])
   const listeners = new Set<Listener>()
   const replay: ReplayCommand[] = []
+  const firstShift = Math.min(...level.lines.map((line) => line.startMinute * 60))
+  const lastShift = Math.max(...level.lines.map((line) => line.endMinute * 60))
 
   let phase: Phase = 'paused'
   let gameDeciseconds = 0
@@ -52,6 +56,12 @@ export function createGameController(level: LevelConfig, { pauseAtEvents = true,
   let pauseReason: PauseReason | null = null
   let events: readonly GameEvent[] = Object.freeze([])
   let processedEventIds: readonly string[] = Object.freeze([])
+
+  function idleUntil() {
+    if (phase !== 'running' || !level.lines.length) return null
+    if (simulation.simSec < firstShift) return firstShift
+    return simulation.simSec >= lastShift ? level.durationGameSeconds : null
+  }
 
   function getSnapshot(): GameSnapshot {
     return Object.freeze({
@@ -65,6 +75,7 @@ export function createGameController(level: LevelConfig, { pauseAtEvents = true,
       pauseReason,
       events,
       processedEventIds,
+      idleUntil: idleUntil(),
     })
   }
 
@@ -124,6 +135,19 @@ export function createGameController(level: LevelConfig, { pauseAtEvents = true,
     if (phase === 'result') return false
 
     switch (command.type) {
+      case 'ADVANCE_IDLE': {
+        const stop = idleUntil()
+        if (stop === null) return false
+        record(command)
+        clock.clear()
+        gameDeciseconds = 0
+        while (simulation.simSec < stop && phase === 'running') {
+          simulation.step()
+          applyBoundary()
+        }
+        publish()
+        return true
+      }
       case 'SET_LINE_RATIO':
         if (!simulation.setLineRatio(command.id, command.ratio)) return false
         break

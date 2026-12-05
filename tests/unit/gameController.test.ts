@@ -13,6 +13,38 @@ function playFrames(game: GameController, realSeconds: number) {
 }
 
 describe('game clock, dispatch and events', () => {
+  it('advances idle shifts through the same billing, demand and event boundaries as the clock', () => {
+    const level = loadLevel01()
+    const fast = createGameController(level)
+    const clock = createGameController(level)
+    expect(fast.dispatch({ type: 'ADVANCE_IDLE' })).toBe(false)
+    for (const game of [fast, clock]) {
+      game.dispatch({ type: 'SET_SPEED', ratio: 900 })
+      game.dispatch({ type: 'RESUME' })
+    }
+    expect(fast.dispatch({ type: 'ADVANCE_IDLE' })).toBe(true)
+    clock.advance(32)
+    expect(fast.getSnapshot()).toEqual(clock.getSnapshot())
+    expect(fast.getDemandHistory()).toEqual(clock.getDemandHistory())
+    expect(fast.getSnapshot().billing.totalKWh).toBeCloseTo(320)
+    expect(fast.dispatch({ type: 'ADVANCE_IDLE' })).toBe(false)
+    for (const game of [fast, clock]) {
+      for (const hours of [1, 2, 5, 2]) {
+        game.dispatch({ type: 'RESUME' })
+        expect(game.dispatch({ type: 'ADVANCE_IDLE' })).toBe(false)
+        game.advance(hours * 4)
+      }
+      expect(game.getSnapshot()).toMatchObject({ simSec: 18 * 3600, pauseReason: 'event' })
+      game.dispatch({ type: 'RESUME' })
+    }
+    expect(fast.dispatch({ type: 'ADVANCE_IDLE' })).toBe(true)
+    clock.advance(24)
+    expect(fast.getSnapshot()).toEqual(clock.getSnapshot())
+    expect(fast.getLoadHistory()).toEqual(clock.getLoadHistory())
+    expect(fast.getDemandHistory()).toEqual(clock.getDemandHistory())
+    expect(fast.dispatch({ type: 'ADVANCE_IDLE' })).toBe(false)
+  })
+
   it('pauses exactly at opening, publishes the actual powered state, and clears backlog', () => {
     const level = loadLevel01()
     const game = createGameController(level)

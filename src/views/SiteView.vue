@@ -115,6 +115,7 @@ const { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScen
   selectDevice: chooseDevice,
   selectedId: () => inspection.selectedId,
   reducedMotion: () => progress.value.settings.reducedMotion,
+  operating: () => screen.value === 'play',
   snapshot: () => snapshot.value,
   eventSignal: () => activeEventSignal.value,
   prologueFrame: () => screen.value === 'intro' ? step.value.finalStatePatch : null,
@@ -452,7 +453,9 @@ onUnmounted(() => {
       :starting="interlude === 'entry' || (guide !== null && guide !== 'start')"
       :guide-start="guide === 'start'" :reduced-motion="progress.settings.reducedMotion" @command="command" @menu="showMenu" />
     <section class="stage" :aria-label="copy.sceneLabel"
-      :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play', 'has-device-detail': active }" :data-guide="guide" :data-event-tone="activeEventSignal?.tone">
+      :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play', 'has-device-detail': active,
+        'field-overview': screen === 'play' && snapshot.phase !== 'result' && !guide && !active && !sceneError }"
+      :data-guide="guide" :data-event-tone="activeEventSignal?.tone">
       <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" :aria-label="copy.canvasLabel" />
       <div v-if="screen === 'play' && snapshot.tariff.period && snapshot.tariff.effectiveRateNTDPerKWh !== null"
         class="tariff-chip card" :class="{ 'tariff-event-signal': activeEventSignal?.tone === 'peak' || activeEventSignal?.tone === 'semi' }" :title="copy.tariffHint">
@@ -501,11 +504,14 @@ onUnmounted(() => {
           <div v-show="!missionsCollapsed && missionTab === 'day'" id="mission-tabpanel-day" role="tabpanel"
             aria-labelledby="mission-tab-day" tabindex="0">
             <dl class="mission-goals">
-              <div><dt>{{ copy.minimumProduction }}</dt><dd>{{ formatUnits(snapshot.production.totalUnits) }} <small>/ {{ formatUnits(level.objectives.minTotalUnits) }}</small></dd></div>
+              <div><dt>{{ copy.minimumProduction }}</dt><dd>{{ formatUnits(snapshot.production.totalUnits) }} <small>/ {{ formatUnits(level.objectives.minTotalUnits) }}</small></dd>
+                <progress aria-hidden="true" :value="snapshot.production.totalUnits" :max="level.objectives.minTotalUnits" /></div>
               <div v-for="target in mission.targets" :key="target.id"><dt>{{ target.id }} {{ copy.orderTarget }}</dt>
                 <dd>{{ formatUnits(target.actual) }} <small>/ {{ formatUnits(target.target) }}</small></dd>
+                <progress aria-hidden="true" :value="target.actual" :max="target.target" />
               </div>
-              <div><dt>{{ copy.timeRemaining }}</dt><dd>{{ formatGameTime(mission.remainingSeconds) }}</dd></div>
+              <div><dt>{{ copy.timeRemaining }}</dt><dd>{{ formatGameTime(mission.remainingSeconds) }}</dd>
+                <progress aria-hidden="true" :value="mission.remainingSeconds" :max="level.durationGameSeconds" /></div>
             </dl>
             <p class="mission-note">{{ copy.missionScoring }}</p>
           </div>
@@ -514,6 +520,12 @@ onUnmounted(() => {
             <PhaseObjectives v-if="objectives" :key="objectives.stage" :objectives="objectives" />
             <p v-else class="mission-note">{{ copy.noPhaseMission }}</p>
           </div>
+          <button v-if="snapshot.idleUntil !== null && !missionsCollapsed && !guide" type="button"
+            class="advance-idle" :title="copy.advanceIdleHint" @click="command({ type: 'ADVANCE_IDLE' })">
+            <span aria-hidden="true">▸▸</span>
+            {{ snapshot.idleUntil === level.durationGameSeconds ? copy.advanceSettlement : copy.advanceOpening }}
+            <time>{{ formatGameTime(snapshot.idleUntil) }}</time>
+          </button>
         </div>
         <p class="site-event" v-if="snapshot.pauseReason === 'hidden'" role="status">{{ copy.backgroundPaused }}</p>
         <EventsFeed :events="snapshot.events" :mission="mission" />

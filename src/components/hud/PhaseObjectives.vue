@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import copy from '../../content/text/zh-TW/level-01.json'
+import { computed } from 'vue'
 import { formatCopy, formatGameTime, formatMoney, formatPower, formatUnits } from '../../app/format'
 import type { DispatchObjectives } from '../../game/missions/dispatchObjectives'
 
-defineProps<{ objectives: DispatchObjectives }>()
+const props = defineProps<{ objectives: DispatchObjectives }>()
 const text = copy.dispatchObjectives
+// Round a required cut upward so the displayed reduction still meets the target.
+const requiredCut = computed(() => Math.ceil(props.objectives.demandAction.cutKW * 10) / 10)
 
 function progress({ actual, target }: { actual: number; target: number }) {
   return formatUnits(actual) + ' / ' + formatUnits(target) + ' ' + text.units
@@ -59,7 +62,7 @@ function progress({ actual, target }: { actual: number; target: number }) {
       <span>{{ text.reduction }} <small>{{ formatCopy(text.remainingTime, {
         time: formatGameTime(objectives.demandAction.remainingSeconds, true).slice(3),
       }) }}</small></span>
-      <strong v-if="objectives.demandAction.canMeetContract">{{ formatPower(objectives.demandAction.cutKW) }} kW</strong>
+      <strong v-if="objectives.demandAction.canMeetContract">{{ formatPower(requiredCut) }} kW</strong>
       <strong v-else class="over-contract">{{ text.exceeded }}</strong>
     </footer>
   </section>

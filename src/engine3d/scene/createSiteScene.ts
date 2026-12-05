@@ -13,9 +13,11 @@ import { SiteCamera } from '../camera/SiteCamera'
 import { bindSitePointer } from '../interaction/sitePointer'
 import { disposeModels, ModelRegistry } from '../models/ModelRegistry'
 import { createPrimitives } from '../models/primitives'
-import { addElectricalIndicators, createDeviceModel, createTerrain, getDeviceAnimation, positions, sceneLabels } from '../models/siteModels'
+import { createSceneEdgeFade } from '../models/sceneEdgeFade'
+import { addElectricalIndicators, createDeviceModel, createTerrain, getDeviceAnimation, positions, sceneLabels, siteSize } from '../models/siteModels'
 
 interface SceneReadings {
+  readonly simSec: number
   readonly devices: Readonly<Record<string, { readonly actualRatio: number }>>
   readonly flows: readonly { readonly edgeId: string; readonly signedKW: number }[]
   readonly speed: number
@@ -34,8 +36,9 @@ const hitSizes: Record<SiteDevice['kind'], [number, number, number]> = {
 }
 
 function addLighting(scene: Scene, useShadows: boolean) {
-  scene.add(new HemisphereLight(0xfffcf3, 0x83917c, 0.57))
-  const sunlight = new DirectionalLight(0xffefd9, 0.84)
+  const sky = new HemisphereLight(0xfff6e9, 0x9dac95, 0.94)
+  scene.add(sky)
+  const sunlight = new DirectionalLight(0xffefd5, 1.14)
   sunlight.position.set(-25, 38, 13)
   sunlight.castShadow = useShadows
   sunlight.shadow.mapSize.set(2048, 2048)
@@ -56,7 +59,7 @@ function addLighting(scene: Scene, useShadows: boolean) {
     backdrop.receiveShadow = true
     scene.add(backdrop)
   }
-  return sunlight
+  return { sunlight, sky }
 }
 
 export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, site: Site, callbacks: SceneCallbacks) {
@@ -66,7 +69,6 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
   const rendererName = debugInfo ? String(context.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : ''
   const softwareRendering = /swiftshader|llvmpipe|software|basic render driver/i.test(rendererName)
   renderer.outputEncoding = sRGBEncoding
-  renderer.setPixelRatio(softwareRendering ? 0.61 : Math.min(window.devicePixelRatio || 1, 1.5))
   renderer.shadowMap.enabled = !softwareRendering
   renderer.shadowMap.type = PCFShadowMap
   renderer.shadowMap.autoUpdate = false
@@ -74,19 +76,21 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
 
   const scene = new Scene()
   const camera = new SiteCamera(level.camera)
-  const sunlight = addLighting(scene, !softwareRendering)
+  const { sunlight, sky } = addLighting(scene, !softwareRendering)
   const primitives = createPrimitives(softwareRendering)
   const terrain = createTerrain(primitives)
   const network = createEnergyNetwork(site, level.tariff.contractKW.regular)
   const beacons = createEventBeacons()
-  scene.add(terrain, network.root, beacons.root)
+  scene.add(terrain, network.root, beacons.root, createSceneEdgeFade(siteSize.width, siteSize.depth))
 
   let width = 0
   let height = 0
   let frame = 0
   let frozen = false
   let previousFrame: number | undefined
+  let lastShadowFrame = -Infinity
   let trafficTime = 0
+  let operating = false
   let readings: SceneReadings | undefined
   let reducedMotion = false
   let presentation: PrologueFrame | null = null
@@ -111,7 +115,12 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
       createFallback: () => createDeviceModel(id, device, primitives),
     })
     const wrapper = registry.models.get(id)
-    const update = wrapper && (id === 'grid' || id === 'meter')
+    if (wrapper && device.kind !== 'pcc' && device.kind !== 'boundary') {
+      const [w,,d] = id === 'base' ? [2.15, 2.15, 2.45] : hitSizes[device.kind]
+      const floor = device.kind === 'flexLoad' || device.kind === 'fixedLoad' ? 0.419 : 0.091
+      primitives.shadow(wrapper, w * 1.48, d * 1.24, w * 0.095, floor, -d * 0.04)
+    }
+    const update = wrapper && (id === 'grid' || id === 'meter' || id === 'switch' || id === 'transformer')
       ? addElectricalIndicators(wrapper, id) : getDeviceAnimation(visual)
     if (update) animations.set(id, { update, elapsed: 0 })
   }
@@ -173,30 +182,45 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
   }
 
   function invalidate() {
-    if (frame || frozen || width === 0 || height === 0) return
+    if (frame || frozen || document.hidden || width === 0 || height === 0) return
     frame = requestAnimationFrame((time) => {
       frame = 0
       const visualSpeed = presentation ? 0.85 : (readings?.speed ?? 0)
-      const speed = motion.matches || reducedMotion ? 0 : Math.min(visualSpeed, 2)
-      const seconds = speed && previousFrame !== undefined ? Math.min(0.1, (time - previousFrame) / 1000) : 0
-      previousFrame = speed ? time : undefined
+      const still = motion.matches || reducedMotion
+      const speed = still ? 0 : Math.min(visualSpeed, 2)
+      const ambientSpeed = still || (operating && !speed) ? 0 : 1
+      if (!transition && ambientSpeed && (softwareRendering || !operating) &&
+        previousFrame !== undefined && time - previousFrame < 32) {
+        invalidate()
+        return
+      }
+      const seconds = previousFrame === undefined ? 0 : Math.min(0.1, (time - previousFrame) / 1000)
+      previousFrame = speed || ambientSpeed ? time : undefined
       if (transition && !transition(time)) transition = undefined
       const markers = presentation?.markers ?? allLandmarks
       network.setPresentation(wireProgress, markers)
       network.advance(seconds, speed, camera.camera.quaternion)
-      trafficTime += seconds * speed
-      animateTraffic?.(trafficTime, 1)
+      trafficTime += seconds * ambientSpeed
+      const daylight = operating ? MathUtils.smoothstep(-Math.cos((readings?.simSec ?? 0) * Math.PI / 43200), -0.3, 0.46) : 1
+      sky.intensity = 0.51 + daylight * 0.15
+      sky.color.setRGB(0.68 + 0.32 * daylight, 0.83 + 0.14 * daylight, 1 - 0.09 * daylight)
+      sunlight.intensity = 0.34 + daylight * 0.52
+      animateTraffic?.(trafficTime, daylight)
       const gridFlow = readings?.flows[0]?.signedKW ?? 0
       for (const [id, animation] of animations) {
-        const electrical = id === 'grid' || id === 'meter'
+        const electrical = id === 'grid' || id === 'meter' || id === 'switch' || id === 'transformer'
         const ratio = electrical ? Math.min(1.6, Math.abs(gridFlow) / Math.max(1, level.tariff.contractKW.regular))
-          : readings?.devices[id]?.actualRatio ?? 0
+          : readings?.devices[id === 'factory' ? 'base' : id]?.actualRatio ?? 0
         animation.elapsed += (electrical && ratio > 0 ? 0.65 + ratio : ratio) * seconds * speed
         animation.update(animation.elapsed, ratio)
       }
       const signaling = beacons.update(time, reducedMotion || motion.matches)
+      if (renderer.shadowMap.enabled && ambientSpeed && time - lastShadowFrame >= 160) {
+        renderer.shadowMap.needsUpdate = true
+        lastShadowFrame = time
+      }
       draw(camera.camera)
-      if (speed || transition || signaling) invalidate()
+      if (speed || ambientSpeed || transition || signaling) invalidate()
     })
   }
 
@@ -204,6 +228,8 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
     width = canvas.clientWidth
     height = canvas.clientHeight
     if (!width || !height) return
+    const pixelBudget = softwareRendering ? Math.sqrt(1_350_000 / (width * height)) : 1.5
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelBudget))
     renderer.setSize(width, height, false)
     camera.resize(width, height)
     invalidate()
@@ -249,6 +275,7 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   motion.addEventListener('change', invalidate)
+  document.addEventListener('visibilitychange', invalidate)
   resize()
   const allLandmarks = new Set(['boundary', 'pcc'])
 
@@ -315,6 +342,11 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
 
   return {
     present,
+    setOperating(value: boolean) {
+      operating = value
+      previousFrame = undefined
+      invalidate()
+    },
     setReducedMotion(value: boolean) {
       reducedMotion = value
       invalidate()
@@ -365,6 +397,7 @@ export function createSiteScene(canvas: HTMLCanvasElement, level: LevelConfig, s
       observer.disconnect()
       unbindPointer()
       motion.removeEventListener('change', invalidate)
+      document.removeEventListener('visibilitychange', invalidate)
       canvas.removeEventListener('webglcontextlost', onLoss)
       registry.close()
       disposeModels(scene)

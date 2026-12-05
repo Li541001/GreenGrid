@@ -10,6 +10,7 @@ interface SiteSceneOptions {
   selectDevice(id: string | null): void
   selectedId(): string | null
   reducedMotion(): boolean
+  operating(): boolean
   snapshot(): GameSnapshot
   eventSignal(): EventSignal | null
   prologueFrame(): PrologueFrame | null
@@ -48,6 +49,7 @@ export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneO
       engine.value = scene
       scene.select(options.selectedId())
       scene.setReducedMotion(options.reducedMotion())
+      scene.setOperating(options.operating())
       scene.setReadings(options.snapshot())
       scene.setEventSignal(options.eventSignal())
       const frame = options.prologueFrame()
@@ -72,6 +74,7 @@ export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneO
   }
 
   watch(options.selectedId, (id) => engine.value?.select(id))
+  watch(options.operating, (value) => engine.value?.setOperating(value))
   watch(options.eventSignal, (signal) => engine.value?.setEventSignal(signal))
   return { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene }
 }

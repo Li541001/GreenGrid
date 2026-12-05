@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import textCatalog from '../../content/text/zh-TW/level-01.json'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { formatGameTime, formatUnits } from '../../app/format'
 import type { GameEvent } from '../../game/events/eventSchedule'
 import type { missionProgress } from '../../game/missions/levelResults'
@@ -13,15 +13,18 @@ const props = defineProps<{
 }>()
 const history = computed(() => [...props.events].reverse())
 const latest = computed(() => history.value[0])
+const expanded = ref(typeof window === 'undefined' || !window.matchMedia('(max-width: 720px), (max-width: 1024px) and (orientation: portrait)').matches)
 </script>
 
 <template>
   <section v-if="history.length" class="event-feed card" aria-labelledby="event-title">
-    <div class="event-feed-heading">
-      <h2 id="event-title">{{ copy.title }}</h2>
-      <span>{{ history.length }} {{ copy.count }}</span>
-    </div>
-    <ol class="event-log" :class="{ 'has-history': history.length > 3 }" tabindex="0" :aria-label="copy.historyLabel">
+    <h2 class="event-feed-heading">
+      <button type="button" :aria-expanded="expanded" aria-controls="event-log" @click="expanded = !expanded">
+        <span id="event-title">{{ copy.title }}</span>
+        <small>{{ history.length }} {{ copy.count }}</small><i aria-hidden="true"></i>
+      </button>
+    </h2>
+    <ol v-show="expanded" id="event-log" class="event-log" :class="{ 'has-history': history.length > 3 }" tabindex="0" :aria-label="copy.historyLabel">
       <li v-for="(event, index) in history" :key="event.id" :class="{ 'older-event': index >= 3 }">
         <time>{{ formatGameTime(event.minute * 60) }}</time>
         <span>

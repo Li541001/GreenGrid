@@ -1,6 +1,6 @@
 import {
   BufferGeometry, Color, CylinderGeometry, Group, InstancedMesh, Line, LineDashedMaterial,
-  Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Quaternion, ShaderMaterial, Vector3,
+  Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Quaternion, RingGeometry, ShaderMaterial, Vector3,
 } from 'three'
 import type { Site } from '../../content/devices/site'
 import { positions, siteBus } from '../models/siteModels'
@@ -42,8 +42,12 @@ function addLandmark(root: Group, id: 'boundary' | 'pcc') {
   root.add(line)
   const point = new Mesh(new CylinderGeometry(0.22, 0.22, 0.055, 16), new MeshBasicMaterial({ color }))
   point.position.set(x, mainHeight + 0.04, z)
-  root.add(point)
-  return [line, point]
+  // Both survey marks remain flush with the service strip.
+  const surveyRing = new Mesh(new RingGeometry(0.28, 0.37, 24), point.material)
+  surveyRing.rotation.x = -Math.PI / 2
+  surveyRing.position.set(x, 0.15, z)
+  root.add(point, surveyRing)
+  return [line, point, surveyRing]
 }
 
 export function createEnergyNetwork(site: Site, contractKW: number) {

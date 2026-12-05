@@ -74,7 +74,7 @@ const facts = computed(() => {
       </button>
     </div>
     <p class="device-role">{{ device.role }}</p>
-    <h2 id="device-title" tabindex="-1">{{ device.name }}</h2>
+    <h2 id="device-title">{{ device.name }}</h2>
     <p class="device-description">{{ device.description }}</p>
     <LineControl
       v-if="device.kind === 'flexLoad' && state" :state="state" :title="copy.setRatio"

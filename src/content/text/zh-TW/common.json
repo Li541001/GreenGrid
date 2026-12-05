@@ -10,7 +10,7 @@
     "resume": "繼續營運",
     "prologue": "序章",
     "importAndContract": "瞬時購電 / 契約",
-    "overContract": "瞬時功率已超過契約容量",
+    "overContract": "瞬時功率高於契約容量。是否超約要看這 15 分鐘的平均需量。",
     "dailyProfit": "今日估算淨收益",
     "rewardPoints": "點數",
     "speed": "模擬倍速",
