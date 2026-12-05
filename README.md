@@ -111,10 +111,11 @@ src/
 │   │   ├── primitives.ts          模型共用的幾何形體與材質工具
 │   │   ├── equipmentDetails.ts    工廠結構與各產線的專用機構
 │   │   ├── landscape.ts           河岸街區、植栽、路燈與環境動畫
-│   │   ├── sceneEdgeFade.ts       沿廠區與河岸輪廓淡出場景
+│   │   ├── island.ts              島嶼、岩層、梯田與碼頭
 │   │   └── siteModels.ts          地形、工廠與設備模型及座標
 │   └── scene/                     場景組裝與更新
-│       └── createSiteScene.ts     管理渲染、選取、標籤投影與場景生命週期
+│       ├── createSiteScene.ts     管理渲染、選取、標籤投影與場景生命週期
+│       └── seaAndSun.ts          滿版海面與日夜光線
 ├── game/                          遊戲流程、任務、音效與存檔
 │   ├── audio/                     遊戲音效
 │   │   └── siteAudio.ts           播放按鈕、警告與完成提示音
@@ -159,7 +160,7 @@ src/
 │       ├── reference_results.json 基準結果、參考排程與對照數值
 │       ├── PLAYTEST_PLAN.md       第一關體驗檢視與學生試玩計畫
 │       ├── dispatch-preview.webm  冰箱增載、恢復營運與產線近景實錄
-│       ├── site-desktop.jpg       第一關冰箱增載後的桌機實機畫面
+│       ├── site-desktop.jpg       第一關工廠近景的桌機實機畫面
 │       ├── site-mobile.jpg        手機上的事件、時段目標與場景
 │       ├── reference_solver.py    計算第一關參考排程和結果
 │       └── ui_reference.jpg       介面設計參考圖

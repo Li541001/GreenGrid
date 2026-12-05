@@ -111,7 +111,7 @@ const { guide, practiceAdjusted, showGuide, acceptDevice, recordAdjustment,
     missionsCollapsed.value = false
   },
 })
-const { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene } = useSiteScene(level, site, {
+const { canvas, framing, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene } = useSiteScene(level, site, {
   selectDevice: chooseDevice,
   selectedId: () => inspection.selectedId,
   reducedMotion: () => progress.value.settings.reducedMotion,
@@ -457,6 +457,7 @@ onUnmounted(() => {
         'field-overview': screen === 'play' && snapshot.phase !== 'result' && !guide && !active && !sceneError }"
       :data-guide="guide" :data-event-tone="activeEventSignal?.tone">
       <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" :aria-label="copy.canvasLabel" />
+      <div ref="framing" class="site-framing" aria-hidden="true"></div>
       <div v-if="screen === 'play' && snapshot.tariff.period && snapshot.tariff.effectiveRateNTDPerKWh !== null"
         class="tariff-chip card" :class="{ 'tariff-event-signal': activeEventSignal?.tone === 'peak' || activeEventSignal?.tone === 'semi' }" :title="copy.tariffHint">
         <span :class="'period-' + snapshot.tariff.period">{{ periodNames[snapshot.tariff.period] }}</span>

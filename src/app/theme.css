@@ -122,14 +122,9 @@ button svg { fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linejo
 }
 .in-operation { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 
-.site-canvas, .marker-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
-.site-canvas {
-  display: block; cursor: grab; touch-action: none;
-  --edge-feather: clamp(10px, 2.5vmin, 26px);
-  --edge-stops: transparent, #000 var(--edge-feather), #000 calc(100% - var(--edge-feather)), transparent;
-  mask-image: linear-gradient(to right, var(--edge-stops)), linear-gradient(to bottom, var(--edge-stops));
-  mask-composite: intersect;
-}
+.site-canvas, .marker-layer, .site-framing { position: absolute; inset: 0; width: 100%; height: 100%; }
+.site-framing { pointer-events: none; }
+.site-canvas { display: block; cursor: grab; touch-action: none; }
 .site-canvas.is-dragging { cursor: grabbing; }
 .marker-layer { pointer-events: none; user-select: none; }
 .map-anchor { position: absolute; left: 0; top: 0; width: 0; height: 0; visibility: hidden; }
@@ -229,7 +224,7 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
   color: var(--muted);
   letter-spacing: 0.03em;
 }
-.touch-camera-hint { display: none; }
+.touch-camera-hint { display: none; color: #eff8f5; text-shadow: 0 1px 3px #153d4d; }
 @media (pointer: coarse) {
   .camera-guide .touch-camera-hint { display: inline; }
 }
@@ -500,7 +495,6 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
   position: absolute; inset: 0; z-index: 4;
   display: grid; align-items: center; grid-template-columns: minmax(320px, 440px) 1fr;
   padding-inline: clamp(38px, 8vw, 165px);
-  background: linear-gradient(90deg, rgb(247 244 233 / 78%) 2%, rgb(247 244 233 / 6%) 49%, transparent);
 }
 .main-menu {
   padding: clamp(22px, 2.6vw, 38px); width: 100%; border-radius: 18px;
@@ -546,7 +540,7 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
   box-shadow: 0 14px 54px rgb(48 76 66 / 17%), 0 2px 6px rgb(48 76 66 / 8%);
 }
 .in-prologue { --lesson-width: clamp(320px, 33vw, 455px); --prologue-scene-width: calc(100% - var(--lesson-width) - 2 * var(--gutter)); }
-.in-prologue :is(.site-canvas, .marker-layer) { width: var(--prologue-scene-width); }
+.in-prologue .site-framing { width: var(--prologue-scene-width); }
 .in-prologue .chart-dock.is-centered { left: calc(var(--prologue-scene-width) / 2); }
 .in-prologue .scene-error { left: calc(var(--prologue-scene-width) / 2); }
 .engineer-portrait { width: 100%; height: auto; }
@@ -732,7 +726,7 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
 }
 
 @media (pointer: coarse) and (orientation: landscape) and (min-width: 721px) and (max-width: 1366px) {
-  .in-operation.has-device-detail:not([data-guide="adjust"]) :is(.site-canvas, .marker-layer) {
+  .in-operation.has-device-detail:not([data-guide="adjust"]) .site-framing {
     width: calc(100% - 300px - 2 * var(--gutter));
   }
   .in-operation.has-device-detail .device-detail { width: 300px; }
@@ -774,7 +768,7 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
   }
   .detail-heading { margin-bottom: 2px; }
   .line-control-fields input { min-height: 34px; font-size: 16px; }
-  .in-prologue :is(.site-canvas, .marker-layer) { width: 100%; height: 55%; }
+  .in-prologue .site-framing { width: 100%; height: 55%; }
   .in-prologue .chart-dock { top: auto; left: var(--gutter); bottom: 46%; width: min(330px, 82vw); transform: none; }
   .in-prologue .chart-dock.is-centered { top: 3%; left: 50%; bottom: auto; width: min(440px, 85vw); transform: translate(-50%, 0); }
   .in-prologue .scene-error { top: 26%; left: 50%; }
@@ -1009,7 +1003,7 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
   .in-operation.field-overview > .mission {
     grid-area: goals; width: calc(100% - 2 * var(--gutter)); margin-bottom: 0;
   }
-  .in-operation.field-overview > :is(.site-canvas, .marker-layer) { grid-area: field; }
+  .in-operation.field-overview > .site-framing { grid-area: field; }
   .in-operation.field-overview > .chart-dock { grid-area: observations; }
   .field-overview:has(.chart-dock.is-collapsed) .event-feed {
     position: absolute; bottom: var(--chart-bottom); right: var(--gutter);
@@ -1018,10 +1012,9 @@ button.map-pin:not(.is-selected):hover { border-color: var(--forest); background
   .field-overview .event-feed .event-log { max-height: 24svh; }
   .field-overview .map-pin:not(.is-selected, .event-device-signal) .pin-power { display: none; }
   .field-overview .line-pin:not(.is-selected, .event-device-signal) { padding: 4px; }
-  .stage:has(.main-menu) .site-canvas { top: 0; height: 62%; }
+  .stage:has(.main-menu) .site-framing { top: 0; height: 62%; }
   .stage .menu-shade {
     align-items: end; justify-content: center; padding: 0 var(--gutter) max(15px, env(safe-area-inset-bottom));
-    background: linear-gradient(0deg, #f7f4e9 4%, #f7f4e9aa 29%, transparent 48%);
   }
   .main-menu { max-width: 430px; max-height: 53%; overflow-y: auto; }
   .menu-tabs { margin-top: 11px; }

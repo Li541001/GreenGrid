@@ -1,9 +1,11 @@
 import {
   BoxGeometry, BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group, IcosahedronGeometry,
-  InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Vector2,
+  InstancedMesh, MathUtils, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Vector2,
 } from 'three'
+import type { Vector3 } from 'three'
 import { paint } from './primitives'
 import type { Primitives } from './primitives'
+import { buildIsland } from './island'
 
 type Tree = readonly [x: number, z: number, height: number]
 const siteTrees: Tree[] = [
@@ -17,11 +19,26 @@ const bankTrees: Tree[] = [
   [-33, -25.5, 4.3], [-30, -27.5, 3.5], [-27, -29, 4], [-23, -29.4, 3.7], [-20, -30.8, 4.2],
   [-8, -31, 3.5], [-4, -31, 4.2], [1, -30.6, 3.8], [4, -31, 3.3],
   [18, -31.4, 4], [21, -31.3, 4.5], [25, -31.2, 3.6], [28, -30, 3.4],
+  [-42, -20, 4.2], [-43, -23, 5], [-42, -27, 4.7], [-39, -31, 3.9], [-34, -32.6, 4.1],
+  [-8, -38.4, 4.3], [3, -31.2, 3.9], [14, -39, 3.8], [16, -36.5, 4.5], [17, -40, 4.2],
+  [39, -29, 3.9], [43, -29, 4.2], [43.7, -33, 3.4], [34.5, -29.4, 3.9],
+  [-48, -27, 4.5], [-50, -31, 4.1], [-46, -32, 3.7], [-31, -47, 4.5],
+  [-25, -47.4, 4.7], [-19, -47, 4.1], [-13.5, -46.3, 3.4], [-8, -48.7, 4.1], [-3, -49.5, 4.5],
+  [5, -48.6, 4.4], [13, -45.5, 4.0], [17, -49, 3.9], [22, -48.5, 4.4], [30, -48.5, 4.6],
+]
+const coastTrees: Tree[] = [
+  [-34, 19, 3.9], [-31, 19.5, 4.4], [-28, 21.5, 4.7], [-27, 25, 3.2], [-15, 26.1, 3.8],
+  [2, 22.5, 3.3], [7.4, 23, 4.5], [11.8, 24.8, 4], [14.4, 21.8, 3.4], [29.1, 22, 4],
+  [34, 8, 4.4], [36, 5.7, 3.7], [38.7, 3.2, 4.6], [35, -11.4, 4.3], [38, -9, 3.8], [41, -4, 4.45],
+  [-40, 24, 4.4], [-36, 29.8, 4.8], [-32, 30.5, 3.6], [-29, 32.8, 4.3], [-26, 35, 4.2],
+  [-18, 35.5, 4], [-14, 35.7, 4.45], [-7, 34.3, 3.6], [-2.3, 36.4, 4.3], [4.5, 35.8, 4.4],
+  [10, 33.4, 3.7], [17.6, 31.8, 4.6], [21, 34.4, 4.5], [28, 35, 4.1], [35, 30.9, 4.2],
+  [48, 2.7, 3.6], [49.6, -0.8, 4.7], [46.7, -4.4, 4.2],
 ]
 
 // Rows across a curved canal share their vertices at each bend.
-const canal = [[-33, 9], [-33.6, 1], [-34, -8], [-33.5, -15], [-30, -20], [-24, -22.1],
-[-17, -22.7], [-8, -23.4], [1, -23.3], [10, -23.7], [20, -24.1], [28, -24], [35, -23]] as const
+const canal = [[-39, 13.5], [-35, 7], [-33.6, 1], [-34, -8], [-33.5, -15], [-30, -20], [-24, -22.1],
+  [-17, -22.7], [-8, -23.4], [1, -23.3], [10, -23.7], [20, -24.1], [28, -24], [36, -23], [44,-21.6]] as const
 
 function riverStrip(ground: Group, p: Primitives, left: number, right: number, leftY: number, rightY: number, tint: number) {
   const vertices: number[] = []
@@ -30,7 +47,11 @@ function riverStrip(ground: Group, p: Primitives, left: number, right: number, l
   canal.forEach(([x, z], i) => {
     const prev = canal[Math.max(0, i - 1)], next = canal[Math.min(canal.length - 1, i + 1)]
     const normal = new Vector2(prev[1] - next[1], next[0] - prev[0]).normalize()
-    vertices.push(x + normal.x * left, leftY, z + normal.y * left, x + normal.x * right, rightY, z + normal.y * right)
+    // The banks settle into the bay at each mouth instead of ending above the water.
+    const atMouth = i === 0 || i === canal.length - 1
+    const width = atMouth ? 0.42 : 1
+    vertices.push(x + normal.x * left * width, atMouth ? -1.56 : leftY, z + normal.y * left * width,
+      x + normal.x * right * width, atMouth ? -1.56 : rightY, z + normal.y * right * width)
     uvs.push(i, 0, i, 1)
     const j = i * 2
     if (i > 0) indices.push(j - 2, j - 1, j, j, j - 1, j + 1)
@@ -48,7 +69,12 @@ function streetHouse(g: Group, p: Primitives, x: number, z: number, h: number, a
   const w = 3.3, d = 3.1, floor = -0.85
   p.box(g, w, h, d, x, floor + h / 2, z, 0xcac5aa)
   p.box(g, w + 0.12, 0.28, d + 0.12, x, floor + 0.08, z, 0xb5b39c)
-  p.box(g, w + 0.24, 0.19, d + 0.24, x, floor + h, z, 0xe1dbc6)
+  p.box(g, w + 0.24, 0.19, d + 0.24, x, floor + h, z, h < 3 ? accent : 0xe1dbc6)
+  if (h < 3) {
+    for (const side of [-1, 1]) {
+      p.box(g, w + 0.34, 0.13, d / 2 + 0.24, x, floor + h + 0.32, z + side * 0.78, accent).rotation.x = side * 0.34
+    }
+  }
   p.box(g, 2.65, 0.81, 0.09, x, floor + h - 0.83, z + d / 2, 0x738e89)
   for (const dx of [-0.85, 0, 0.85]) p.box(g, 0.08, 0.86, 0.14, x + dx, floor + h - 0.82, z + 1.57, 0xe1dbc6)
   p.box(g, w, 0.16, 0.65, x, floor + 1.5, z + 1.74, accent).rotation.x = 0.13
@@ -60,17 +86,19 @@ function streetHouse(g: Group, p: Primitives, x: number, z: number, h: number, a
     for (const dx of [-1.22, -0.61, 0, 0.61, 1.22]) p.box(g, 0.055, 0.41, 0.05, x + dx, floor + h - 1.08, z + 1.99, 0x7b9387)
     p.box(g, 2.57, 0.055, 0.06, x, floor + h - 0.88, z + 1.99, 0x7b9387)
   }
-  p.cylinder(g, 0.41, 0.42, 0.77, x + 0.75, floor + h + 0.47, z - 0.62, 0xa8b4ae)
-  for (const y of [0.23, 0.67]) p.cylinder(g, 0.44, 0.44, 0.05, x + 0.75, floor + h + y, z - 0.62, 0x81958e)
+  if (h >= 3) {
+    p.cylinder(g, 0.41, 0.42, 0.77, x + 0.75, floor + h + 0.47, z - 0.62, 0xa8b4ae)
+    for (const y of [0.23, 0.67]) p.cylinder(g, 0.44, 0.44, 0.05, x + 0.75, floor + h + y, z - 0.62, 0x81958e)
+  }
 }
 
 function riverbank(g: Group, p: Primitives) {
-  riverStrip(g, p, -2.1, 2.1, -1.46, -1.46, 0x80b8b1)
-  riverStrip(g, p, -1.53, 1.18, -1.455, -1.455, 0x73a9a4)
+  riverStrip(g, p, -2.1, 2.1, -1.46, -1.46, 0x72c6bb)
+  riverStrip(g, p, -1.53, 1.18, -1.455, -1.455, 0x53aeb1)
   for (const side of [-1, 1]) {
     const far = side < 0
     riverStrip(g, p, far ? -3.1 : 2.05, far ? -2.05 : 3.1, far ? -0.92 : -1.47, far ? -1.47 : -0.92, 0xb0b99a)
-    riverStrip(g, p, far ? -9 : 3.1, far ? -3.1 : 5.1, -0.92, -0.92, far ? 0xafc29e : 0xc4ceab)
+    riverStrip(g, p, far ? -5.1 : 3.1, far ? -3.1 : 5.1, -0.92, -0.92, far ? 0x96a961 : 0xaab973)
   }
   riverStrip(g, p, -4.7, -3.6, -0.89, -0.89, 0xdfd6bc)
   // Steel pedestrian bridge, with separate timber decking and end abutments.
@@ -86,17 +114,12 @@ function riverbank(g: Group, p: Primitives) {
     }
   }
   for (let j = 0; j < 25; j++) p.box(g, 1.65, 0.11, 0.3, x, -0.48, -26.7 + j * 0.325, paint.soil)
-  streetHouse(g, p, -15, -29.6, 2.85, 0x98aa9c)
-  streetHouse(g, p, -11.4, -29.8, 3.8, 0xb9967d)
-  streetHouse(g, p, 8.1, -30, 3.2, 0xb9967d)
-  streetHouse(g, p, 11.8, -30, 2.65, 0x98aa9c)
-  for (const [x, z, h, w] of [[-24, -33, 3.8, 8], [-15, -35, 3.0, 8], [-1, -35, 4.3, 11], [16, -36, 3.6, 10], [27, -33, 2.7, 6]]) {
-    const hill = new Mesh(new IcosahedronGeometry(1, 0), p.material(0xa5b99d))
-    hill.position.set(x, -1.65, z)
-    hill.rotation.y = x * 0.23
-    hill.scale.set(w, h, 4.8)
-    g.add(hill)
-  }
+  streetHouse(g, p, -16, -29.6, 2.85, 0xbe6746)
+  streetHouse(g, p, -12.2, -29.4, 3.8, 0x578c78)
+  streetHouse(g, p, -7.9, -29.1, 2.65, 0xd5a753)
+  streetHouse(g, p, 8.1, -30, 3.2, 0xce8358)
+  streetHouse(g, p, 11.8, -30, 2.65, 0x679388)
+  streetHouse(g, p, 16, -29.7, 2.9, 0xbf7455)
 }
 
 function surfaceDetails(g: Group, p: Primitives) {
@@ -119,10 +142,15 @@ function surfaceDetails(g: Group, p: Primitives) {
 }
 
 export function buildLandscape(ground: Group, p: Primitives) {
+  buildIsland(ground, p)
   riverbank(ground, p)
   surfaceDetails(ground, p)
   const moving = new Group()
-  const trees = [...siteTrees, ...bankTrees]
+  const trees = [
+    ...siteTrees.map(([x,z,height]) => ({ x, z, height, y: 0.04 })),
+    ...bankTrees.map(([x,z,height]) => ({ x, z, height, y: -0.92 })),
+    ...coastTrees.map(([x,z,height]) => ({ x, z, height, y: -0.77 })),
+  ]
   const shade = new MeshBasicMaterial({ color: 0x2f463b, transparent: true, opacity: 0.36, depthWrite: false, map: p.falloff })
   const shadowPlane = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
   const treeShadows = new InstancedMesh(shadowPlane, shade, trees.length)
@@ -138,9 +166,8 @@ export function buildLandscape(ground: Group, p: Primitives) {
   crowns.castShadow = crowns.receiveShadow = true
   crowns.frustumCulled = false
   const tint = new Color(), pose = new Object3D()
-  const greens = [0x729160, 0x92ac66, 0x658765, 0xa3b977]
-  trees.forEach(([x, z, h], i) => {
-    const y = i < siteTrees.length ? 0.04 : -0.92
+  const greens = [0x6d8e4e, 0x89a451, 0x548558, 0xa9b85d]
+  trees.forEach(({ x, z, height: h, y }, i) => {
     p.cylinder(ground, h * 0.037, h * 0.052, h * 0.64, x, y + h * 0.32, z, paint.bark)
     for (const sign of [-1, 1]) p.beam(ground, [x, y + h * 0.43, z], [x + sign * h * 0.16, y + h * 0.69, z + sign * 0.26], h * 0.025, paint.bark)
     for (let j = 0; j < 4; j++) {
@@ -169,8 +196,6 @@ export function buildLandscape(ground: Group, p: Primitives) {
   shrubs.castShadow = shrubs.receiveShadow = true
   moving.add(shrubs)
   pose.rotation.set(0, 0, 0)
-  // Contact shadows also ground the models on renderers without a shadow map.
-  p.shadow(moving, 81, 48, 1.8, -1.63, 1.3)
   pose.scale.set(1, 1, 1)
 
   const posts = [-25.5, -17.85, -4.9, 1.25, 25.5]
@@ -199,23 +224,30 @@ export function buildLandscape(ground: Group, p: Primitives) {
   glints.frustumCulled = false
   glints.instanceMatrix.setUsage(DynamicDrawUsage)
   moving.add(glints)
-  const phases = trees.map(([x, z]) => x * 0.68 + z * 0.23)
+  const phases = trees.map(({ x, z }) => x * 0.68 + z * 0.23)
   const windows = p.material(0x738e89)
   let lastTime = -1
-  function update(time: number, daylight: number) {
+  let lastShadowAngle = 0
+  let lastShadowLength = 0
+  function update(time: number, daylight: number, sunlight?: Vector3) {
     windows.emissive.setRGB((1 - daylight) * 0.39, (1 - daylight) * 0.20, (1 - daylight) * 0.06)
     poolMaterial.opacity = (1 - daylight) * 0.58
     pools.visible = poolMaterial.opacity > 0.01
     lens.color.setRGB(1, 0.66 + daylight * 0.12, 0.29 + daylight * 0.4)
-    if (time === lastTime) return
+    const shadowAngle = sunlight ? Math.atan2(sunlight.z, -sunlight.x) : 0.53
+    const shadowLength = sunlight ? MathUtils.clamp(Math.hypot(sunlight.x, sunlight.z) / sunlight.y, 0.42, 2) : 0.65
+    const shadowReach = 0.24 + shadowLength * daylight * 0.45
+    if (time === lastTime && shadowAngle === lastShadowAngle && shadowReach === lastShadowLength) return
     lastTime = time
-    trees.forEach(([x, z, h], i) => {
-      const y = i < siteTrees.length ? 0.04 : -0.92
+    lastShadowAngle = shadowAngle
+    lastShadowLength = shadowReach
+    trees.forEach(({ x, z, height: h, y }, i) => {
       const phase = phases[i]
       const wind = Math.sin(time * 0.95 + phase) * 0.041 + Math.sin(time * 1.6 + phase * 2) * 0.014
-      pose.position.set(x + h * (0.24 + wind * 0.32), y + 0.022, z - h * 0.14)
-      pose.rotation.set(0, 0.53, 0)
-      pose.scale.set(h * 1.19, 1, h * 0.77)
+      const reach = (shadowReach + wind * 0.32) * h * 0.53
+      pose.position.set(x + Math.cos(shadowAngle) * reach, y + 0.022, z - Math.sin(shadowAngle) * reach)
+      pose.rotation.set(0, shadowAngle, 0)
+      pose.scale.set(h * (0.74 + shadowReach), 1, h * 0.68)
       pose.updateMatrix()
       treeShadows.setMatrixAt(i, pose.matrix)
       for (let j = 0; j < 4; j++) {

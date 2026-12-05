@@ -1,5 +1,5 @@
 import { BoxGeometry, Group, MathUtils, Mesh, MeshBasicMaterial } from 'three'
-import type { BufferGeometry, Material } from 'three'
+import type { BufferGeometry, Material, Vector3 } from 'three'
 import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { SiteDevice } from '../../content/devices/site'
 import { paint } from './primitives'
@@ -7,7 +7,6 @@ import type { Primitives } from './primitives'
 import { buildLandscape } from './landscape'
 import { addCabinetDetails, addFactoryDetails, addLineTooling, addRoofFan } from './equipmentDetails'
 
-export const siteSize = { width: 59, depth: 34 }
 export const siteBus = [4.2, -1.9] as const
 
 export const positions: Record<string, readonly [x: number, z: number]> = {
@@ -22,7 +21,7 @@ export const sceneLabels: Record<string, [number, number, number]> = {
   cold: [0, 3.2, 0], A: [0, 0.78, 3.55], B: [0, 0.78, 3.55], C: [0, 0.78, 3.55],
 }
 
-type DeviceAnimation = (elapsedSeconds: number, actualRatio: number) => void
+type DeviceAnimation = (elapsedSeconds: number, actualRatio: number, sunlight?: Vector3) => void
 const deviceAnimations = new WeakMap<Group, DeviceAnimation>()
 
 export function getDeviceAnimation(root: Group) {
@@ -31,12 +30,6 @@ export function getDeviceAnimation(root: Group) {
 
 export function createTerrain(p: Primitives) {
   const ground = new Group()
-  const { width, depth } = siteSize
-  p.slab(ground, width, depth, 0.29, -1.27, paint.frame)
-  p.slab(ground, width - 0.35, depth - 0.35, 0.97, -0.31, paint.soil)
-  p.slab(ground, width - 0.35, depth - 0.35, 0.34, 0.01, paint.frame)
-  p.slab(ground, width - 1.55, depth - 1.55, 0.21, 0.025, paint.grass)
-
   p.box(ground, 55.8, 0.08, 4.85, 0, 0.055, 12.35, paint.asphalt)
   p.box(ground, 5.05, 0.08, 8.8, -22.3, 0.056, 6.22, paint.asphalt)
   p.box(ground, 18.8, 0.085, 5.2, 14.5, 0.057, 8.9, paint.concrete)
@@ -101,8 +94,8 @@ export function createTerrain(p: Primitives) {
   const radius = 1.18
   const turn = Math.PI * radius
   const cycle = 2 * (straight + turn)
-  const drive: DeviceAnimation = (seconds, daylight) => {
-    landscape.update(seconds, daylight)
+  const drive: DeviceAnimation = (seconds, daylight, sunlight) => {
+    landscape.update(seconds, daylight, sunlight)
     const distance = (35.1 + seconds * 3.2) % cycle
     const half = straight + turn
     const direction = distance < half ? 1 : -1

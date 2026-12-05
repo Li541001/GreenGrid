@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, DataTexture, ExtrudeGeometry, Group, LinearFilter, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PlaneGeometry, Shape, Vector3,
+  BoxGeometry, Color, CylinderGeometry, DataTexture, Group, LinearFilter, Mesh,
+  MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PlaneGeometry, Vector3,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
@@ -78,25 +78,6 @@ export function createPrimitives(lightweight = false) {
     return put(parent, new Mesh(geometry, material(color)), x, y, z)
   }
 
-  function slab(parent: Group, width: number, depth: number, height: number, top: number, color: number) {
-    const x = width / 2
-    const z = depth / 2
-    const c = 0.8
-    const shape = new Shape()
-    shape.moveTo(-x + c, -z)
-    shape.lineTo(x - c, -z)
-    shape.lineTo(x, -z + c)
-    shape.lineTo(x, z - c)
-    shape.lineTo(x - c, z)
-    shape.lineTo(-x + c, z)
-    shape.lineTo(-x, z - c)
-    shape.lineTo(-x, -z + c)
-    shape.closePath()
-    const geometry = new ExtrudeGeometry(shape, { depth: height, bevelEnabled: false })
-    geometry.rotateX(-Math.PI / 2)
-    return put(parent, new Mesh(geometry, material(color)), 0, top - height, 0)
-  }
-
   function housing(parent: Group, w: number, h: number, d: number, x: number, y: number, z: number, color: number, radius = 0.09) {
     const key = [w, h, d, radius].join(',')
     let geometry = housings.get(key)
@@ -124,7 +105,7 @@ export function createPrimitives(lightweight = false) {
     return mesh
   }
 
-  return { box, cylinder, slab, housing, beam, material, shadow, falloff }
+  return { box, cylinder, housing, beam, material, shadow, falloff }
 }
 
 export type Primitives = ReturnType<typeof createPrimitives>
