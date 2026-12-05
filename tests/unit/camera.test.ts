@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { loadLevel01 } from '../../src/content/levels/level01'
 import { SiteCamera } from '../../src/engine3d/camera/SiteCamera'
-import { mapBounds } from '../../src/engine3d/models/island'
+import { siteBounds } from '../../src/engine3d/models/factoryGround'
 
 describe('site camera', () => {
   const config = loadLevel01().camera
@@ -38,8 +38,8 @@ describe('site camera', () => {
     const rig = new SiteCamera(config)
     rig.resize(width, height)
     rig.zoomByAt(width / 2, height / 2, 0.2)
-    for (const x of [-mapBounds.width / 2, mapBounds.width / 2]) {
-      for (const z of [mapBounds.centerZ - mapBounds.depth / 2, mapBounds.centerZ + mapBounds.depth / 2]) {
+    for (const x of [-siteBounds.width / 2, siteBounds.width / 2]) {
+      for (const z of [siteBounds.centerZ - siteBounds.depth / 2, siteBounds.centerZ + siteBounds.depth / 2]) {
         const corner = new Vector3(x, -1.54, z).project(rig.camera)
         expect(Math.abs(corner.x)).toBeLessThan(1)
         expect(Math.abs(corner.y)).toBeLessThan(1)
@@ -65,6 +65,6 @@ describe('site camera', () => {
     const limit = rig.pose().target
     rig.pan(1e4, 1e4)
     expect(rig.pose().target).toEqual(limit)
-    expect(limit.z).toBe(mapBounds.centerZ - mapBounds.depth / 2)
+    expect(limit.z).toBe(siteBounds.centerZ - siteBounds.depth / 2)
   })
 })

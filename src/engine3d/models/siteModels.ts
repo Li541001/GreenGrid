@@ -5,6 +5,7 @@ import type { SiteDevice } from '../../content/devices/site'
 import { paint } from './primitives'
 import type { Primitives } from './primitives'
 import { buildLandscape } from './landscape'
+import { buildFactoryGround } from './factoryGround'
 import { addCabinetDetails, addFactoryDetails, addLineTooling, addRoofFan } from './equipmentDetails'
 
 export const siteBus = [4.2, -1.9] as const
@@ -30,6 +31,7 @@ export function getDeviceAnimation(root: Group) {
 
 export function createTerrain(p: Primitives) {
   const ground = new Group()
+  buildFactoryGround(ground, p)
   p.box(ground, 55.8, 0.08, 4.85, 0, 0.055, 12.35, paint.asphalt)
   p.box(ground, 5.05, 0.08, 8.8, -22.3, 0.056, 6.22, paint.asphalt)
   p.box(ground, 18.8, 0.085, 5.2, 14.5, 0.057, 8.9, paint.concrete)
@@ -152,7 +154,8 @@ function batchStaticGeometry(root: Group, includeNested: boolean) {
   root.updateMatrixWorld(true)
   const inverseRoot = root.matrixWorld.clone().invert()
   const collect = (object: object) => {
-    if (!(object instanceof Mesh) || Array.isArray(object.material) || object.name.startsWith('anim_')) return
+    if (!(object instanceof Mesh) || Array.isArray(object.material) ||
+      object.material.transparent || object.name.startsWith('anim_')) return
     const batch = byMaterial.get(object.material) ?? []
     batch.push(object)
     byMaterial.set(object.material, batch)
@@ -189,6 +192,8 @@ function fenceRails(root: Group, p: Primitives, x: number, z: number, length: nu
 function factory(root: Group, p: Primitives) {
   p.box(root, 21.4, 0.35, 15.3, 0, 0.18, 0, paint.concrete)
   p.box(root, 20.65, 0.06, 14.8, 0, 0.373, 0, paint.ivory)
+  p.shadow(root, 20.6, 5.7, 0, 0.409, -5.4)
+  p.shadow(root, 3.5, 13.5, -10.2, 0.41, -0.55)
   p.box(root, 20.9, 4.3, 0.48, 0, 2.43, -7.25, paint.cream)
   const entryZ = siteBus[1] - positions.factory[1]
   const entryLeft = entryZ - 0.92

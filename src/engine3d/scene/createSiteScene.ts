@@ -1,6 +1,6 @@
 import {
   BufferGeometry, EdgesGeometry, Group, MathUtils,
-  LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PCFShadowMap, PlaneGeometry,
+  LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PCFSoftShadowMap, PlaneGeometry,
   Raycaster, Scene, sRGBEncoding, Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import type { Site, SiteDevice } from '../../content/devices/site'
@@ -14,7 +14,7 @@ import { bindSitePointer } from '../interaction/sitePointer'
 import { disposeModels, ModelRegistry } from '../models/ModelRegistry'
 import { createPrimitives } from '../models/primitives'
 import { addElectricalIndicators, createDeviceModel, createTerrain, getDeviceAnimation, positions, sceneLabels } from '../models/siteModels'
-import { createSeaAndSun } from './seaAndSun'
+import { createSiteLighting } from './siteLighting'
 
 interface SceneReadings {
   readonly simSec: number
@@ -42,19 +42,21 @@ export function createSiteScene(canvas: HTMLCanvasElement, framing: HTMLElement,
   const rendererName = debugInfo ? String(context.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : ''
   const softwareRendering = /swiftshader|llvmpipe|software|basic render driver/i.test(rendererName)
   renderer.outputEncoding = sRGBEncoding
-  renderer.shadowMap.enabled = !softwareRendering
-  renderer.shadowMap.type = PCFShadowMap
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
 
   const scene = new Scene()
   const camera = new SiteCamera(level.camera)
-  const weather = createSeaAndSun(level.camera.azimuthDeg, !softwareRendering)
+  const lighting = createSiteLighting(scene, level.camera.azimuthDeg, softwareRendering ? 768 : 2048)
   const primitives = createPrimitives(softwareRendering)
   const terrain = createTerrain(primitives)
   const network = createEnergyNetwork(site, level.tariff.contractKW.regular)
   const beacons = createEventBeacons()
-  scene.add(weather.sea, weather.sky, weather.sunlight, terrain, network.root, beacons.root)
+  const groundShadow = new Group()
+  primitives.shadow(groundShadow, 76, 49, -0.6, -1.54, -0.5)
+  scene.add(groundShadow, terrain, network.root, beacons.root)
 
   let width = 0
   let height = 0
@@ -144,7 +146,6 @@ export function createSiteScene(canvas: HTMLCanvasElement, framing: HTMLElement,
 
   function draw() {
     const view = camera.camera
-    weather.project(view, width / height, trafficTime)
     renderer.render(scene, view)
     for (const id of Object.keys(sceneLabels)) {
       const anchor = registry.anchors.get(id)
@@ -177,9 +178,9 @@ export function createSiteScene(canvas: HTMLCanvasElement, framing: HTMLElement,
       network.setPresentation(wireProgress, markers)
       network.advance(seconds, speed, camera.camera.quaternion)
       trafficTime += seconds * ambientSpeed
-      const solarTime = operating ? (readings?.simSec ?? 0) : 36000
-      const daylight = weather.update(solarTime)
-      animateTraffic?.(trafficTime, daylight, weather.sunlight.position)
+      const solarTime = operating ? (readings?.simSec ?? 0) : 34800
+      const daylight = lighting.update(solarTime)
+      animateTraffic?.(trafficTime, daylight, lighting.sunlight.position)
       const gridFlow = readings?.flows[0]?.signedKW ?? 0
       for (const [id, animation] of animations) {
         const electrical = id === 'grid' || id === 'meter' || id === 'switch' || id === 'transformer'
@@ -189,8 +190,9 @@ export function createSiteScene(canvas: HTMLCanvasElement, framing: HTMLElement,
         animation.update(animation.elapsed, ratio)
       }
       const signaling = beacons.update(time, reducedMotion || motion.matches)
-      if (renderer.shadowMap.enabled && lastShadowTime !== solarTime &&
-        (time - lastShadowFrame >= 160 || Math.abs(solarTime - (lastShadowTime ?? 0)) >= 900)) {
+      if (renderer.shadowMap.enabled && lighting.sunlight.intensity > 0 &&
+        (ambientSpeed > 0 || lastShadowTime !== solarTime) &&
+        (time - lastShadowFrame >= (softwareRendering ? 200 : 115) || Math.abs(solarTime - (lastShadowTime ?? 0)) >= 900)) {
         renderer.shadowMap.needsUpdate = true
         lastShadowFrame = time
         lastShadowTime = solarTime
@@ -386,7 +388,7 @@ export function createSiteScene(canvas: HTMLCanvasElement, framing: HTMLElement,
       canvas.removeEventListener('webglcontextlost', onLoss)
       registry.close()
       disposeModels(scene)
-      weather.sunlight.shadow.dispose()
+      lighting.sunlight.shadow.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
     },

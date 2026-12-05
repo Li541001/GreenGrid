@@ -99,11 +99,11 @@ it('pulses powered switchgear indicators and loops the delivery truck back to it
   expect(truck.position.distanceTo(start)).toBeCloseTo(0)
 })
 
-it('moves wind and river details independently of lamp visibility and keeps a paused frame stable', () => {
+it('moves foliage without depending on lamp visibility and keeps a paused frame stable', () => {
   const terrain = createTerrain(createPrimitives())
   const update = getDeviceAnimation(terrain)
   if (!update) throw new Error('Missing terrain animation')
-  const animated = ['anim_tree_crowns', 'anim_canopy_shadows', 'anim_river_glints'].map(name =>
+  const animated = ['anim_tree_crowns', 'anim_canopy_shadows'].map(name =>
     terrain.getObjectByName(name) as InstancedMesh)
   const firstInstances = () => animated.map(mesh => {
     const matrix = new Matrix4()

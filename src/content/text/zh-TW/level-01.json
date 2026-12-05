@@ -142,6 +142,7 @@
     "graphicsHelp": "請檢查瀏覽器的圖形加速設定。仍可從工廠總覽調整產線。",
     "retryGraphics": "重新載入場景",
     "openFactory": "開啟工廠總覽",
+    "openMeter": "開啟計費電表",
     "advanceOpening": "推進至開工",
     "advanceSettlement": "推進至結算",
     "advanceIdleHint": "推進期間照常計算用電與電費，遇到重要事件會暫停。",

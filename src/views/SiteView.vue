@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import textCatalog from '../content/text/zh-TW/level-01.json'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { formatGameTime, formatPower, formatRate, formatUnits, periodNames } from '../app/format'
+import { formatGameTime, formatPower, formatUnits } from '../app/format'
 import OperationsChart from '../components/charts/OperationsChart.vue'
 import OperationsGuide from '../components/dialogue/OperationsGuide.vue'
 import PrologueDialogue from '../components/dialogue/PrologueDialogue.vue'
 import { DevStepJump } from '../components/dialogue/developmentTools'
 import DispatchPractice from '../components/dialogue/DispatchPractice.vue'
 import EventNotice from '../components/hud/EventNotice.vue'
+import DeviceReadout from '../components/hud/DeviceReadout.vue'
 import EventsFeed from '../components/hud/EventsFeed.vue'
 import LevelInterlude from '../components/hud/LevelInterlude.vue'
 import DaySummary from '../components/panels/DaySummary.vue'
 import DeviceDetail from '../components/panels/DeviceDetail.vue'
 import MainMenu from '../components/panels/MainMenu.vue'
 import LevelHeader from '../components/hud/LevelHeader.vue'
+import OperationsHud from '../components/hud/OperationsHud.vue'
 import PhaseObjectives from '../components/hud/PhaseObjectives.vue'
 import { createSite } from '../content/devices/site'
 import { createPrologue } from '../content/dialogues/prologue'
@@ -62,6 +64,7 @@ const chartCollapsed = ref(false)
 const interlude = ref<'entry' | 'results' | null>(null)
 const shiftNotice = shallowRef<{ id: ChallengeId; minute: number; signal: EventSignal } | null>(null)
 const activeEventSignal = computed(() => shiftNotice.value?.signal ?? null)
+const tariffSignal = computed(() => activeEventSignal.value?.tone === 'peak' || activeEventSignal.value?.tone === 'semi')
 const eventResults = shallowRef<EventChallengeResult[]>([])
 const uncollectedReward = ref(0)
 const dispatchReview = shallowRef<DispatchReview | null>(null)
@@ -99,7 +102,7 @@ watch(() => objectives.value?.stage, (stage) => {
 const testClock = import.meta.env.DEV && import.meta.env.MODE === 'test'
 const inspection = useInspectionStore()
 const active = computed(() => inspection.selectedId ? site.devices[inspection.selectedId] : null)
-const showDaySummary = computed(() => screen.value === 'play' && snapshot.value.phase === 'result' && !interlude.value)
+const showDaySummary = computed(() => screen.value === 'play' && snapshot.value.phase === 'result' && interlude.value !== 'results')
 const { guide, practiceAdjusted, showGuide, acceptDevice, recordAdjustment,
   leavePractice, advanceGuide, previousGuide, jumpGuide, finishGuide, skipGuide } = useOperationsGuide({
   currentRatio: () => snapshot.value.devices.C.commandRatio,
@@ -316,6 +319,7 @@ function onMissionTabsKeydown(event: KeyboardEvent) {
 }
 
 function enterLevel() {
+  if (interlude.value) return
   chartCollapsed.value = compactLayout.matches
   finishGuide()
   screen.value = 'play'
@@ -449,20 +453,19 @@ onUnmounted(() => {
 
 <template>
   <main class="game-shell" :class="{ 'reduce-ui-motion': progress.settings.reducedMotion }">
-    <LevelHeader :level="level" :snapshot="snapshot" :screen="screen" :reward-points="progress.rewardPoints - uncollectedReward" :available-speeds="controller.availableSpeeds"
-      :starting="interlude === 'entry' || (guide !== null && guide !== 'start')"
-      :guide-start="guide === 'start'" :reduced-motion="progress.settings.reducedMotion" @command="command" @menu="showMenu" />
-    <section class="stage" :aria-label="copy.sceneLabel"
+    <Transition name="header-aperture">
+      <LevelHeader v-if="screen !== 'play'" :level="level" :sim-sec="snapshot.simSec" :prologue="screen === 'intro'" />
+    </Transition>
+    <section class="stage" :aria-label="copy.sceneLabel" :inert="!!interlude"
       :class="{ 'in-prologue': screen === 'intro', 'in-operation': screen === 'play', 'has-device-detail': active,
         'field-overview': screen === 'play' && snapshot.phase !== 'result' && !guide && !active && !sceneError }"
       :data-guide="guide" :data-event-tone="activeEventSignal?.tone">
       <canvas :key="canvasKey" ref="canvas" class="site-canvas" tabindex="-1" :aria-label="copy.canvasLabel" />
       <div ref="framing" class="site-framing" aria-hidden="true"></div>
-      <div v-if="screen === 'play' && snapshot.tariff.period && snapshot.tariff.effectiveRateNTDPerKWh !== null"
-        class="tariff-chip card" :class="{ 'tariff-event-signal': activeEventSignal?.tone === 'peak' || activeEventSignal?.tone === 'semi' }" :title="copy.tariffHint">
-        <span :class="'period-' + snapshot.tariff.period">{{ periodNames[snapshot.tariff.period] }}</span>
-        <span>NT$ {{ formatRate(snapshot.tariff.effectiveRateNTDPerKWh) }} / kWh</span>
-      </div>
+      <OperationsHud v-if="screen === 'play'" :level="level" :snapshot="snapshot"
+        :reward-points="progress.rewardPoints - uncollectedReward" :available-speeds="controller.availableSpeeds"
+        :starting="interlude === 'entry' || (guide !== null && guide !== 'start')"
+        :guide-start="guide === 'start'" :reduced-motion="progress.settings.reducedMotion" @command="command" @menu="showMenu" />
       <div v-if="activeEventSignal && shiftNotice" :key="shiftNotice.id" class="event-screen-signal" aria-hidden="true"></div>
       <div v-show="!sceneError && screen !== 'menu' && snapshot.phase !== 'result'" class="marker-layer">
         <div
@@ -474,6 +477,7 @@ onUnmounted(() => {
             class="map-pin" :class="{
               'is-selected': inspection.selectedId === id, 'line-pin': site.devices[id].kind === 'flexLoad',
               'landmark-pin': id === 'boundary' || id === 'pcc',
+              'telemetry-pin': screen === 'play' && (id === 'grid' || id === 'meter'),
               'guided-control': guide === 'select' && id === 'C',
               'event-device-signal': activeEventSignal?.devices.includes(id),
               'is-tutorial-focus': screen === 'intro' && (step.finalStatePatch.highlight.includes(id) ||
@@ -484,11 +488,14 @@ onUnmounted(() => {
             :type="screen === 'play' ? 'button' : undefined"
             :disabled="screen === 'play' && guide === 'select' && id !== 'C' ? true : undefined"
             :aria-label="screen === 'play' ? markerName(id, label) : undefined"
+            :aria-describedby="screen === 'play' && (id === 'grid' || id === 'meter') && !sceneError ? id + '-readout' : undefined"
             :aria-pressed="screen === 'play' ? inspection.selectedId === id : undefined"
             @click="chooseDevice(id)"
           >
             <span class="pin-title">{{ label }}</span>
-            <span v-if="markerPower(id) !== undefined" class="pin-power">{{ formatPower(markerPower(id) ?? 0) }} kW</span>
+            <DeviceReadout v-if="screen === 'play' && !sceneError && (id === 'grid' || id === 'meter')"
+              :id="id + '-readout'" :kind="id" :snapshot="snapshot" :contract-kw="tariff.contractKW" :tariff-signal="tariffSignal" />
+            <span v-else-if="markerPower(id) !== undefined" class="pin-power">{{ formatPower(markerPower(id) ?? 0) }} kW</span>
           </component>
         </div>
       </div>
@@ -538,6 +545,8 @@ onUnmounted(() => {
         <button type="button" class="quiet-button" @click="retryScene">{{ copy.retryGraphics }}</button>
         <button v-if="screen === 'play' && snapshot.phase !== 'result'" type="button" class="quiet-button fallback-dispatch"
           @click="chooseDevice('factory')">{{ copy.openFactory }}</button>
+        <button v-if="screen === 'play' && snapshot.phase !== 'result'" type="button" class="quiet-button"
+          @click="chooseDevice('meter')">{{ copy.openMeter }}</button>
       </div>
 
       <DeviceDetail v-if="screen === 'play' && active && inspection.selectedId && snapshot.phase !== 'result'"
@@ -563,6 +572,10 @@ onUnmounted(() => {
           <button v-if="screen === 'play'" type="button" class="text-button chart-toggle" :aria-expanded="!chartCollapsed || guide === 'demand'"
             :disabled="guide === 'demand'"
             @click="chartCollapsed = !chartCollapsed">{{ copy.powerChart }} <span aria-hidden="true">{{ chartCollapsed ? '+' : '−' }}</span></button>
+          <div v-if="screen === 'play' && sceneError" class="power-strip">
+            <DeviceReadout kind="grid" :snapshot="snapshot" :contract-kw="tariff.contractKW" />
+            <DeviceReadout kind="meter" :snapshot="snapshot" :contract-kw="tariff.contractKW" :tariff-signal="tariffSignal" />
+          </div>
           <OperationsChart v-if="!chartCollapsed || screen === 'intro' || guide === 'demand'"
             :tariff="tariff" :forecast="forecast.load" :load="loadHistory" :time="snapshot.simSec"
             :current-kw="screen === 'play' ? snapshot.gridKW : undefined"
@@ -580,10 +593,6 @@ onUnmounted(() => {
       <OperationsGuide v-if="guide" :step="guide"
         :adjusted="practiceAdjusted" :level="level" :tariff="tariff"
         @previous="previousGuide" @next="advanceGuide" @select="chooseDevice('C')" @skip="skipGuide" @jump="devTools && jumpGuide($event)" />
-      <Transition name="interlude">
-        <LevelInterlude v-if="screen === 'play' && interlude" :key="interlude" :kind="interlude" :title="level.title"
-          :reduced-motion="progress.settings.reducedMotion" />
-      </Transition>
       <div class="camera-guide" v-if="!sceneError && screen === 'play' && snapshot.phase !== 'result'">
         <span class="touch-camera-hint">{{ copy.touchCameraHint }}</span>
         <button type="button" class="quiet-button reset-view" @click="engine?.reset()">
@@ -604,6 +613,9 @@ onUnmounted(() => {
         @previous="previousStep" @next="nextStep" @skip="finishPrologue" @jump="jumpPrologue" />
       <MainMenu v-if="screen === 'menu'" :level="level" :progress="progress" :recovery="recovery"
         @begin="openLevel" @prologue="startPrologue" @settings="updateSettings" @clear-save="clearSave" />
+      <Transition name="interlude">
+        <LevelInterlude v-if="interlude" :key="interlude" :kind="interlude" :title="level.title" :reduced-motion="progress.settings.reducedMotion" />
+      </Transition>
     </section>
   </main>
 </template>

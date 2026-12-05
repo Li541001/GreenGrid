@@ -63,9 +63,11 @@ src/
 │   │   ├── OperationsGuide.vue    關卡操作教學卡與步驟按鈕
 │   │   └── PrologueDialogue.vue   序章對話、步驟與導覽按鈕
 │   ├── hud/                       營運畫面的即時資訊與轉場
+│   │   ├── DeviceReadout.vue      台電配電的購電功率與計費電表的即時電價
 │   │   ├── EventsFeed.vue         顯示已觸發的營運事件
-│   │   ├── LevelHeader.vue        標題、時間、倍速、暫停與返回主選單
-│   │   └── LevelInterlude.vue     進關與結算時的粒子動畫
+│   │   ├── LevelHeader.vue        主選單與序章的標題列
+│   │   ├── LevelInterlude.vue     進關與結算的粒子轉場
+│   │   └── OperationsHud.vue     營運時鐘、估算淨收益、倍速、暫停、點數與選單
 │   └── panels/                    選單、設備控制與結果面板
 │       ├── DaySummary.vue         營運結算、事件達標與參考排程
 │       ├── DeviceDetail.vue       設備說明、負載與產線控制
@@ -110,12 +112,12 @@ src/
 │   │   ├── ModelRegistry.ts       註冊、載入並管理設備模型
 │   │   ├── primitives.ts          模型共用的幾何形體與材質工具
 │   │   ├── equipmentDetails.ts    工廠結構與各產線的專用機構
-│   │   ├── landscape.ts           河岸街區、植栽、路燈與環境動畫
-│   │   ├── island.ts              島嶼、岩層、梯田與碼頭
+│   │   ├── factoryGround.ts       廠區底座與鏡頭邊界
+│   │   ├── landscape.ts           廠區植栽、路燈與環境動畫
 │   │   └── siteModels.ts          地形、工廠與設備模型及座標
 │   └── scene/                     場景組裝與更新
 │       ├── createSiteScene.ts     管理渲染、選取、標籤投影與場景生命週期
-│       └── seaAndSun.ts          滿版海面與日夜光線
+│       └── siteLighting.ts       日照方向、動態陰影與廠內燈光
 ├── game/                          遊戲流程、任務、音效與存檔
 │   ├── audio/                     遊戲音效
 │   │   └── siteAudio.ts           播放按鈕、警告與完成提示音
@@ -162,6 +164,7 @@ src/
 │       ├── dispatch-preview.webm  冰箱增載、恢復營運與產線近景實錄
 │       ├── site-desktop.jpg       第一關工廠近景的桌機實機畫面
 │       ├── site-mobile.jpg        手機上的事件、時段目標與場景
+│       ├── site-night.jpg         夜間廠內照明與路燈畫面
 │       ├── reference_solver.py    計算第一關參考排程和結果
 │       └── ui_reference.jpg       介面設計參考圖
 ├── public/                        網站可直接讀取的素材
@@ -224,7 +227,7 @@ E2E 使用 Chromium 驗證建置產物，並在測試模式用可注入的時鐘
 - 剖面工廠及設備循環、線路圓點、功率標籤來自同一份模擬快照。PCC 和責任分界用虛線與點標示，名稱在序章說明時顯示。計費電表為專案自製的 GLB，載入失敗時用程序式模型備援。
 - 逐秒模擬從 [LEVEL01.json](docs/greengrid/LEVEL01.json) 讀取關卡與歷史費率，計算電量、產量和收益，整合 15 分鐘需量窗和超約費。本日作為代表日，基本費與超約費按關卡設定分攤。歷史費率及適用假設見 [SOURCES.md](docs/greengrid/SOURCES.md)。
 - [reference_results.json](docs/greengrid/reference_results.json) 的基準和離線參考排程均已逐秒重播。淨收益分別為 NT$1,076.92 和 NT$1,314.67，並核對電量、分時需量、各項費用及各線產量。
-- 用電觀測用底色與圖例顯示電價時段。灰色線為全開基準預測，實績線只畫已跑過的時間。瞬時購電超過契約容量時，頂部數字會變紅。營運畫面左上角列出每一則已觸發的事件，滑鼠移入或聚焦可在圖表上方展開並捲動。
+- 台電配電標籤顯示瞬時購電與契約容量，計費電表標籤顯示當前電價時段與每度電價。用電觀測保留全天曲線，灰色線為全開基準預測，實績線只畫已跑過的時間。營運操作列在桌面右上角，窄螢幕則移到畫面下方。點擊時鐘可展開或收起營運控制，左上角可展開事件紀錄。
 - 結算動畫後可回看高負載時的減載操作、各電價時段的 C 產量及高價時段的 C 減載，最後查看最佳參考排程與收益。
 - 達成生產門檻後依收益計分。主選單可重看序章，本機存檔保存設定、序章完成與第一關最佳結果。
 

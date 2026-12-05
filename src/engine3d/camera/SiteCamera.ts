@@ -1,6 +1,6 @@
 import { OrthographicCamera, Vector3, MathUtils } from 'three'
 import type { LevelConfig } from '../../content/levels/schema'
-import { mapBounds } from '../models/island'
+import { siteBounds } from '../models/factoryGround'
 
 interface Framing {
   x: number
@@ -41,8 +41,8 @@ export class SiteCamera {
     const aspect = framing.width / framing.height
     this.halfHeight = Math.max(21, 38.6 / aspect)
     const halfWidth = this.halfHeight * aspect
-    const boardWidth = (mapBounds.width * Math.abs(this.right.x) + mapBounds.depth * Math.abs(this.right.z)) / 2
-    const boardHeight = (mapBounds.width * Math.abs(this.depth.x) + mapBounds.depth * Math.abs(this.depth.z)) / 2
+    const boardWidth = (siteBounds.width * Math.abs(this.right.x) + siteBounds.depth * Math.abs(this.right.z)) / 2
+    const boardHeight = (siteBounds.width * Math.abs(this.depth.x) + siteBounds.depth * Math.abs(this.depth.z)) / 2
       * this.offset.y / this.offset.length()
     const fit = Math.min(halfWidth / (boardWidth + 2.6), this.halfHeight / (boardHeight + 2.6))
     const compact = framing.width <= 560
@@ -106,8 +106,8 @@ export class SiteCamera {
   }
 
   private updatePosition() {
-    this.target.x = MathUtils.clamp(this.target.x, -mapBounds.width / 2, mapBounds.width / 2)
-    this.target.z = MathUtils.clamp(this.target.z, mapBounds.centerZ - mapBounds.depth / 2, mapBounds.centerZ + mapBounds.depth / 2)
+    this.target.x = MathUtils.clamp(this.target.x, -siteBounds.width / 2, siteBounds.width / 2)
+    this.target.z = MathUtils.clamp(this.target.z, siteBounds.centerZ - siteBounds.depth / 2, siteBounds.centerZ + siteBounds.depth / 2)
     this.camera.position.copy(this.target).add(this.offset)
     this.camera.lookAt(this.target)
     this.camera.updateMatrixWorld()
