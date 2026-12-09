@@ -480,7 +480,7 @@ class SiteTest(unittest.TestCase):
                 expect(page.locator(".chart-dock:not(.is-centered)")).to_have_attribute("data-transition-test", "same-card")
                 expect(page.get_by_role("heading", name="冰箱｜全天固定負載")).to_be_visible()
                 expect(page.locator('[data-marker="cold"]')).to_have_class("map-pin is-tutorial-focus")
-                scene = page.locator("canvas.site-canvas").bounding_box()
+                scene = page.locator(".site-framing").bounding_box()
                 dialogue = page.locator(".dialogue-card").bounding_box()
                 self.assertLessEqual(scene["x"] + scene["width"], dialogue["x"] + 1)
             if index == 4:

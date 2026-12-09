@@ -10,6 +10,7 @@ interface SiteSceneOptions {
   selectDevice(id: string | null): void
   selectedId(): string | null
   reducedMotion(): boolean
+  operating(): boolean
   snapshot(): GameSnapshot
   eventSignal(): EventSignal | null
   prologueFrame(): PrologueFrame | null
@@ -19,6 +20,7 @@ interface SiteSceneOptions {
 
 export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneOptions) {
   const canvas = ref<HTMLCanvasElement | null>(null)
+  const framing = ref<HTMLDivElement | null>(null)
   const canvasKey = ref(0)
   const sceneError = ref(false)
   const engine = shallowRef<ReturnType<typeof createSiteScene>>()
@@ -30,9 +32,9 @@ export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneO
   }
 
   function mountScene() {
-    if (!canvas.value) return
+    if (!canvas.value || !framing.value) return
     try {
-      const scene = createSiteScene(canvas.value, level, site, {
+      const scene = createSiteScene(canvas.value, framing.value, level, site, {
         select: options.selectDevice,
         project(id, x, y, visible) {
           const marker = markers.get(id)
@@ -48,6 +50,7 @@ export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneO
       engine.value = scene
       scene.select(options.selectedId())
       scene.setReducedMotion(options.reducedMotion())
+      scene.setOperating(options.operating())
       scene.setReadings(options.snapshot())
       scene.setEventSignal(options.eventSignal())
       const frame = options.prologueFrame()
@@ -72,6 +75,7 @@ export function useSiteScene(level: LevelConfig, site: Site, options: SiteSceneO
   }
 
   watch(options.selectedId, (id) => engine.value?.select(id))
+  watch(options.operating, (value) => engine.value?.setOperating(value))
   watch(options.eventSignal, (signal) => engine.value?.setEventSignal(signal))
-  return { canvas, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene }
+  return { canvas, framing, canvasKey, sceneError, engine, bindMarker, mountScene, retryScene, disposeScene }
 }

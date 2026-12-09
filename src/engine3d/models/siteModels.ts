@@ -1,11 +1,13 @@
 import { BoxGeometry, Group, MathUtils, Mesh, MeshBasicMaterial } from 'three'
-import type { BufferGeometry, Material } from 'three'
+import type { BufferGeometry, Material, Vector3 } from 'three'
 import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { SiteDevice } from '../../content/devices/site'
 import { paint } from './primitives'
 import type { Primitives } from './primitives'
+import { buildLandscape } from './landscape'
+import { buildFactoryGround } from './factoryGround'
+import { addCabinetDetails, addFactoryDetails, addLineTooling, addRoofFan } from './equipmentDetails'
 
-export const siteSize = { width: 59, depth: 34 }
 export const siteBus = [4.2, -1.9] as const
 
 export const positions: Record<string, readonly [x: number, z: number]> = {
@@ -20,7 +22,7 @@ export const sceneLabels: Record<string, [number, number, number]> = {
   cold: [0, 3.2, 0], A: [0, 0.78, 3.55], B: [0, 0.78, 3.55], C: [0, 0.78, 3.55],
 }
 
-type DeviceAnimation = (elapsedSeconds: number, actualRatio: number) => void
+type DeviceAnimation = (elapsedSeconds: number, actualRatio: number, sunlight?: Vector3) => void
 const deviceAnimations = new WeakMap<Group, DeviceAnimation>()
 
 export function getDeviceAnimation(root: Group) {
@@ -29,12 +31,7 @@ export function getDeviceAnimation(root: Group) {
 
 export function createTerrain(p: Primitives) {
   const ground = new Group()
-  const { width, depth } = siteSize
-  p.slab(ground, width, depth, 0.29, -1.27, paint.frame)
-  p.slab(ground, width - 0.35, depth - 0.35, 0.97, -0.31, paint.soil)
-  p.slab(ground, width - 0.35, depth - 0.35, 0.34, 0.01, paint.frame)
-  p.slab(ground, width - 1.55, depth - 1.55, 0.21, 0.025, paint.grass)
-
+  buildFactoryGround(ground, p)
   p.box(ground, 55.8, 0.08, 4.85, 0, 0.055, 12.35, paint.asphalt)
   p.box(ground, 5.05, 0.08, 8.8, -22.3, 0.056, 6.22, paint.asphalt)
   p.box(ground, 18.8, 0.085, 5.2, 14.5, 0.057, 8.9, paint.concrete)
@@ -53,11 +50,14 @@ export function createTerrain(p: Primitives) {
   p.box(ground, 21.4, 0.05, 5.2, 14.3, 0.029, -11.25, paint.grassLight)
   for (let x = -26.6; x <= 26.6; x += 2.8) {
     p.box(ground, 0.16, 1.09, 0.16, x, 0.56, -15.18, paint.ivory)
+    p.box(ground, 0.24, 0.22, 0.24, x, 0.14, -15.18, paint.concrete)
+    p.box(ground, 0.22, 0.08, 0.22, x, 1.14, -15.18, paint.sage)
     if (x < 25) fenceRails(ground, p, x + 1.4, -15.18, 2.72, false)
   }
   for (const x of [-27.85, 27.85]) {
     for (let z = -14; z <= 8.4; z += 2.8) {
       p.box(ground, 0.16, 1.07, 0.16, x, 0.56, z, paint.ivory)
+      p.box(ground, 0.23, 0.08, 0.23, x, 1.13, z, paint.sage)
       if (z < 7) fenceRails(ground, p, x, z + 1.4, 2.72, true)
     }
   }
@@ -65,24 +65,12 @@ export function createTerrain(p: Primitives) {
     p.box(ground, 3.45, 0.21, 0.17, x, 0.17, 15.38, paint.concrete)
   }
 
-  const trees = [
-    [-24.85, -11.85, 4.3], [-21.7, -12.55, 3.8], [-18.65, -11.5, 4.3], [-13.15, -12, 3.55],
-    [-9.55, -13.1, 2.8], [-6.1, -10.5, 3.55], [-2.7, -12.2, 4.5], [1, -12.55, 3.2],
-    [5.4, -12.95, 2.9], [15.2, -13.1, 3.0], [21.9, -12.7, 3.8], [25.8, -11.65, 4.5],
-    [26.4, -7.5, 2.9], [-26.45, 2.8, 3.3], [-25.8, 6.55, 2.5],
-    [-13.4, 6.2, 3.25], [-9.8, 7.3, 2.45], [-4.6, 6.4, 3.05], [26.75, 6.6, 2.9],
-  ]
-  trees.forEach(([x, z, height], i) => p.tree(ground, x, z, height, i % 2 ? paint.pine : paint.leaf))
-  for (const x of [-25.5, -17.85, -4.9, 1.25, 25.5]) {
-    p.cylinder(ground, 0.08, 0.12, 3.15, x, 1.58, 9.65, paint.charcoal)
-    p.box(ground, 0.22, 0.13, 0.67, x, 3.14, 9.86, paint.ivory)
-    p.box(ground, 0.35, 0.13, 0.35, x, 0.1, 9.65, paint.concrete)
-  }
+  const landscape = buildLandscape(ground, p)
   const truck = new Group()
   p.box(truck, 3.75, 0.2, 1.45, 0, 0.53, 0, paint.charcoal)
-  p.box(truck, 2.45, 1.36, 1.52, -0.55, 1.35, 0, paint.ivory)
+  p.housing(truck, 2.45, 1.36, 1.52, -0.55, 1.35, 0, paint.ivory)
   p.box(truck, 2.46, 0.24, 1.54, -0.55, 1.09, 0, paint.sage)
-  p.box(truck, 1.1, 1.22, 1.46, 1.25, 1.15, 0, paint.ochre)
+  p.housing(truck, 1.1, 1.22, 1.46, 1.25, 1.15, 0, paint.ochre, 0.14)
   p.box(truck, 0.09, 0.4, 1.23, 1.82, 1.49, 0, paint.glass)
   p.box(truck, 0.62, 0.37, 1.48, 1.45, 1.47, 0, paint.glass)
   for (const z of [-0.48, 0.48]) {
@@ -90,18 +78,26 @@ export function createTerrain(p: Primitives) {
     p.box(truck, 0.1, 0.16, 0.18, -1.8, 0.83, z, paint.red)
   }
   p.box(truck, 0.08, 0.12, 0.65, 1.87, 0.69, 0, paint.charcoal)
+  for (const z of [-0.77, 0.77]) {
+    for (const x of [-1.45, -1.05, -0.65, -0.25, 0.15]) p.box(truck, 0.045, 0.65, 0.026, x, 1.58, z, paint.concrete)
+    p.box(truck, 0.27, 0.1, 0.13, 1.56, 1.52, z * 1.12, paint.dark)
+  }
+  for (const z of [-0.33, 0.33]) p.box(truck, 0.06, 1.05, 0.06, -1.79, 1.33, z, paint.metal)
+  p.housing(truck, 0.65, 0.25, 0.8, 0.27, 2.06, 0, paint.sage)
   for (const x of [-1.28, 1.18]) for (const z of [-0.74, 0.74]) {
     p.cylinder(truck, 0.34, 0.34, 0.24, x, 0.36, z, paint.charcoal).rotation.x = Math.PI / 2
     p.cylinder(truck, 0.14, 0.14, 0.245, x, 0.36, z, paint.concrete).rotation.x = Math.PI / 2
   }
   truck.name = 'anim_delivery_truck'
   const terrain = batchStaticGeometry(ground, true)
-  terrain.add(batchStaticGeometry(truck, true))
+  terrain.add(landscape.moving, batchStaticGeometry(truck, true))
+  p.shadow(truck, 5.25, 2.2, 0.2, 0.057, -0.08)
   const straight = 45
   const radius = 1.18
   const turn = Math.PI * radius
   const cycle = 2 * (straight + turn)
-  const drive: DeviceAnimation = (seconds) => {
+  const drive: DeviceAnimation = (seconds, daylight, sunlight) => {
+    landscape.update(seconds, daylight, sunlight)
     const distance = (35.1 + seconds * 3.2) % cycle
     const half = straight + turn
     const direction = distance < half ? 1 : -1
@@ -120,16 +116,28 @@ export function createTerrain(p: Primitives) {
   return terrain
 }
 
-export function addElectricalIndicators(wrapper: Group, id: 'grid' | 'meter'): DeviceAnimation {
+export function addElectricalIndicators(wrapper: Group, id: 'grid' | 'meter' | 'switch' | 'transformer'): DeviceAnimation {
+  if (id === 'transformer') {
+    const needle = new Group()
+    needle.name = 'anim_load_needle'
+    needle.position.set(-0.43, 0.99, 0.978)
+    const dial = new Mesh(new BoxGeometry(0.49, 0.31, 0.037), new MeshBasicMaterial({ color: 0xe9dfb6 }))
+    dial.position.set(-0.43, 1.04, 0.94)
+    const hand = new Mesh(new BoxGeometry(0.036, 0.17, 0.025), new MeshBasicMaterial({ color: 0x7f4125 }))
+    hand.position.y = 0.075
+    needle.add(hand)
+    wrapper.add(dial, needle)
+    return (_seconds, ratio) => { needle.rotation.z = 0.95 - Math.min(ratio, 1.6) * 1.16 }
+  }
   const isMeter = id === 'meter'
-  const count = isMeter ? 1 : 3
+  const count = id === 'grid' ? 3 : 1
   const lamps = Array.from({ length: count }, (_, index) => {
     const lamp = new Mesh(
       new BoxGeometry(isMeter ? 0.13 : 0.17, isMeter ? 0.08 : 0.11, 0.055),
       new MeshBasicMaterial({ color: 0x306677 }),
     )
     lamp.name = 'anim_supply_lamp'
-    lamp.position.set(isMeter ? -0.105 : (index - 1) * 0.27, isMeter ? 1.44 : 1.14, isMeter ? 1.075 : 1.02)
+    lamp.position.set(isMeter ? -0.105 : (index - 1) * 0.27, isMeter ? 1.44 : id === 'switch' ? 1.04 : 1.14, isMeter ? 1.075 : 1.02)
     wrapper.add(lamp)
     return lamp.material
   })
@@ -146,7 +154,8 @@ function batchStaticGeometry(root: Group, includeNested: boolean) {
   root.updateMatrixWorld(true)
   const inverseRoot = root.matrixWorld.clone().invert()
   const collect = (object: object) => {
-    if (!(object instanceof Mesh) || Array.isArray(object.material) || object.name.startsWith('anim_')) return
+    if (!(object instanceof Mesh) || Array.isArray(object.material) ||
+      object.material.transparent || object.name.startsWith('anim_')) return
     const batch = byMaterial.get(object.material) ?? []
     batch.push(object)
     byMaterial.set(object.material, batch)
@@ -177,11 +186,14 @@ function fenceRails(root: Group, p: Primitives, x: number, z: number, length: nu
   const width = alongZ ? 0.09 : length
   const depth = alongZ ? length : 0.09
   for (const y of [0.41, 0.86]) p.box(root, width, 0.085, depth, x, y, z, paint.ivory)
+  if (alongZ) p.beam(root, [x, 0.41, z-length/2], [x, 0.86, z+length/2], 0.035, paint.metal)
 }
 
 function factory(root: Group, p: Primitives) {
   p.box(root, 21.4, 0.35, 15.3, 0, 0.18, 0, paint.concrete)
   p.box(root, 20.65, 0.06, 14.8, 0, 0.373, 0, paint.ivory)
+  p.shadow(root, 20.6, 5.7, 0, 0.409, -5.4)
+  p.shadow(root, 3.5, 13.5, -10.2, 0.41, -0.55)
   p.box(root, 20.9, 4.3, 0.48, 0, 2.43, -7.25, paint.cream)
   const entryZ = siteBus[1] - positions.factory[1]
   const entryLeft = entryZ - 0.92
@@ -234,7 +246,8 @@ function factory(root: Group, p: Primitives) {
   p.box(root, 21.35, 0.28, 0.14, 0, 0.38, 7.58, paint.pine)
 }
 
-function conveyor(root: Group, p: Primitives, tint: number): DeviceAnimation {
+function conveyor(root: Group, p: Primitives, id: string): DeviceAnimation {
+  const tint = id === 'A' ? paint.teal : id === 'B' ? paint.blue : paint.ochre
   p.box(root, 3.56, 0.13, 6.75, 0, 0.46, 0.04, paint.concrete)
   for (const x of [-0.84, 0.84]) for (const z of [-2.05, 0, 2.05]) {
     p.box(root, 0.21, 0.87, 0.24, x, 0.95, z, paint.dark)
@@ -288,9 +301,11 @@ function conveyor(root: Group, p: Primitives, tint: number): DeviceAnimation {
     return parcel
   })
   statusLamp.visible = false
+  const runTool = addLineTooling(root, p, id, tint)
   return (elapsedSeconds, actualRatio) => {
     const powered = actualRatio > 0
     statusLamp.visible = powered
+    runTool(elapsedSeconds)
     for (const roller of rollers) roller.rotation.y = -elapsedSeconds * 10.5
     parcels.forEach((parcel, index) => {
       const progress = (elapsedSeconds * 0.5 + index / parcels.length) % 1
@@ -302,7 +317,7 @@ function conveyor(root: Group, p: Primitives, tint: number): DeviceAnimation {
 
 function industrialUnit(root: Group, p: Primitives, width: number, height: number, color: number) {
   p.box(root, width + 0.53, 0.17, 2.35, 0, 0.1, 0, paint.concrete)
-  p.box(root, width, height, 1.77, 0, height / 2 + 0.18, 0, color)
+  p.housing(root, width, height, 1.77, 0, height / 2 + 0.18, 0, color)
   p.box(root, width * 0.87, height * 0.87, 0.082, 0, height / 2 + 0.18, 0.88, color)
   p.box(root, width + 0.12, 0.18, 1.9, 0, height + 0.2, 0, paint.ivory)
   p.box(root, width * 0.52, 0.27, 0.09, 0, height * 0.79 + 0.18, 0.94, paint.dark)
@@ -314,11 +329,12 @@ function industrialUnit(root: Group, p: Primitives, width: number, height: numbe
     p.box(root, 0.055, 0.037, 0.53, width / 2 + 0.025, y, 0.29, paint.dark)
   }
   p.box(root, 0.07, 0.14, 0.59, width / 2 + 0.006, height * 0.73 + 0.18, 0.28, paint.cream)
+  addCabinetDetails(root, p, width, height)
 }
 
 function coldStorage(root: Group, p: Primitives): DeviceAnimation {
   p.box(root, 5.2, 0.18, 3.2, 0, 0.49, 0, paint.concrete)
-  p.box(root, 4.9, 2.27, 2.76, 0, 1.68, 0, paint.blue)
+  p.housing(root, 4.9, 2.27, 2.76, 0, 1.68, 0, paint.blue)
   p.box(root, 5.02, 0.17, 2.86, 0, 2.89, 0, paint.ivory)
   p.box(root, 4.68, 0.15, 0.07, 0, 0.683, 1.41, paint.charcoal)
   for (const x of [-1.21, 0.68]) {
@@ -331,6 +347,8 @@ function coldStorage(root: Group, p: Primitives): DeviceAnimation {
   p.box(root, 0.12, 0.59, 1.3, 2.49, 2.24, 0.03, paint.metal)
   for (const y of [2.05, 2.17, 2.29, 2.41]) p.box(root, 0.075, 0.045, 1.24, 2.57, y, 0.03, paint.dark)
   p.box(root, 0.84, 0.15, 0.65, 1.66, 3.04, -0.32, paint.metal)
+  for (const x of [-1.93,-1.48,-1.03,-0.58,-0.13,0.32]) p.box(root, 0.08, 0.06, 2.45, x, 2.995, 0, paint.metal)
+  const condenser = addRoofFan(root, p, 1.35, 3.01, 0, 0.62)
 
   // The small outlet fan is visible from the open side of the factory.
   const axis = new Group()
@@ -350,6 +368,7 @@ function coldStorage(root: Group, p: Primitives): DeviceAnimation {
   p.cylinder(rotor, 0.111, 0.111, 0.08, 0, 0, 0, paint.metal).rotation.x = Math.PI / 2
   return (elapsedSeconds) => {
     rotor.rotation.z = -elapsedSeconds * 7
+    condenser.rotation.y = elapsedSeconds * 4.7
   }
 }
 
@@ -358,9 +377,10 @@ export function createDeviceModel(id: string, device: SiteDevice, p: Primitives)
   switch (device.kind) {
     case 'factory':
       factory(root, p)
+      deviceAnimations.set(root, addFactoryDetails(root, p))
       break
     case 'flexLoad':
-      deviceAnimations.set(root, conveyor(root, p, id === 'A' ? paint.teal : id === 'B' ? paint.blue : paint.ochre))
+      deviceAnimations.set(root, conveyor(root, p, id))
       break
     case 'fixedLoad':
       if (id === 'cold') {
@@ -368,6 +388,8 @@ export function createDeviceModel(id: string, device: SiteDevice, p: Primitives)
       } else {
         root.position.y = 0.4
         industrialUnit(root, p, 1.65, 1.62, paint.sage)
+        const fan = addRoofFan(root, p, 0.12, 1.92, -0.01, 0.57)
+        deviceAnimations.set(root, (seconds) => { fan.rotation.y = seconds * 4 })
       }
       break
     case 'grid':
@@ -382,9 +404,18 @@ export function createDeviceModel(id: string, device: SiteDevice, p: Primitives)
         for (const y of [5.08, 5.21, 5.34]) p.cylinder(root, 0.2, 0.2, 0.065, -0.65, y, z, paint.ivory)
       }
       p.cylinder(root, 0.037, 0.037, 3.05, -0.52, 3.18, 0.54, paint.copper)
+      for (const z of [-0.96, 0.96]) {
+        p.beam(root, [-0.65,4.18,0], [-0.65,4.9,z], 0.055, paint.metal)
+        p.beam(root, [-0.65,5.37,z], [0.58,4.71,z], 0.048, paint.copper)
+        p.beam(root, [0.58,4.71,z], [0.68,1.93,z*0.65], 0.044, paint.copper)
+      }
       break
     case 'switch':
       industrialUnit(root, p, 1.5, 1.08, paint.blue)
+      for (const x of [-0.42,0,0.42]) {
+        p.cylinder(root, 0.12, 0.15, 0.27, x, 1.44, -0.08, paint.ivory)
+        p.beam(root, [x,1.58,-0.08], [x,1.58,0.44], 0.052, paint.copper)
+      }
       break
     case 'boundary':
     case 'pcc':
@@ -404,6 +435,8 @@ export function createDeviceModel(id: string, device: SiteDevice, p: Primitives)
       for (const z of [-0.53, -0.27, 0, 0.27, 0.53]) {
         p.box(root, 0.23, 0.82, 0.11, 1.11, 0.798, z, paint.metal)
       }
+      p.cylinder(root, 0.24, 0.24, 1.85, 0, 1.71, -0.65, paint.sage).rotation.z = Math.PI / 2
+      for (const x of [-0.73,-0.29,0.29,0.73]) p.box(root, 0.09, 0.4, 0.46, x, 1.58, -0.65, paint.dark)
       break
   }
   return batchStaticGeometry(root, false)

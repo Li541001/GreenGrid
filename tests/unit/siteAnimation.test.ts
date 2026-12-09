@@ -98,3 +98,25 @@ it('pulses powered switchgear indicators and loops the delivery truck back to it
   drive(2 * (45 + Math.PI * 1.18) / 3.2, 1)
   expect(truck.position.distanceTo(start)).toBeCloseTo(0)
 })
+
+it('moves foliage without depending on lamp visibility and keeps a paused frame stable', () => {
+  const terrain = createTerrain(createPrimitives())
+  const update = getDeviceAnimation(terrain)
+  if (!update) throw new Error('Missing terrain animation')
+  const animated = ['anim_tree_crowns', 'anim_canopy_shadows'].map(name =>
+    terrain.getObjectByName(name) as InstancedMesh)
+  const firstInstances = () => animated.map(mesh => {
+    const matrix = new Matrix4()
+    mesh.getMatrixAt(0, matrix)
+    return matrix.toArray()
+  })
+  update(0, 1)
+  const start = firstInstances()
+  expect(terrain.getObjectByName('anim_lamp_pools')?.visible).toBe(false)
+  update(0.7, 0)
+  const night = firstInstances()
+  for (let i = 0; i < night.length; i++) expect(night[i]).not.toEqual(start[i])
+  expect(terrain.getObjectByName('anim_lamp_pools')?.visible).toBe(true)
+  update(0.7, 0)
+  expect(firstInstances()).toEqual(night)
+})
